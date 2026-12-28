@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "grades": ["Q4", "Q8"],
+  "devices": ["cpu", "gpu"],
+  "dimensions": [768, 512, 256, 128],
+  "prompts": {
+    "search": "task: search result | query: {query}",
+    "code": "task: code retrieval | query: {query}",
+    "document": "title: {title} | text: {content}"
+  },
+  "datasets": {
+    "arguments": {
+      "repo": "mteb/ArguAna",
+      "revision": "6c1bcf74b13dfd823aff056b79d4d93e702f19c7",
+      "split": "default/test, queries/queries, corpus/corpus",
+      "terms": "CC BY-SA 4.0"
+    },
+    "bengali": {
+      "repo": "mteb/MIRACLRetrieval",
+      "revision": "9c09abc13478308c27598f350e31d8f06b9b5481",
+      "split": "bn-{queries,corpus,qrels}/dev",
+      "terms": "CC BY-SA 4.0"
+    },
+    "python": {
+      "repo": "mteb/CodeSearchNetRetrieval",
+      "revision": "68e8f0731a656fa4bd5b7c81936d95ad48a39bfe",
+      "split": "python-{queries,corpus,qrels}/test",
+      "terms": "MIT dataset card. Retain source notices and respect each repository's terms."
+    },
+    "photos": {
+      "repo": "mteb/WITT2IRetrieval",
+      "revision": "2efdca4d8cbe9c815102f0f06eae6e7ed799c011",
+      "split": "en-{queries,corpus,qrels}/test",
+      "terms": "CC BY-SA 4.0 dataset card. Check original Wikimedia file terms separately."
+    },
+    "pages": {
+      "repo": "vidore/arxivqa_test_subsampled",
+      "revision": "b8a106812c8682bab08935cf5d1b4566c82562de",
+      "split": "default/test",
+      "terms": "CC BY-SA 4.0 dataset card. Preserve source page credits."
+    },
+    "speech": {
+      "repo": "google/fleurs",
+      "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+      "split": "en_us/test",
+      "terms": "CC BY 4.0"
+    },
+    "sounds": {
+      "repo": "mteb/clotho_t2a_v2",
+      "revision": "b2cd4afaed3837d95fdcded92822171940b21fe3",
+      "split": "{queries,corpus,qrels}/test",
+      "terms": "Conditional on noncommercial caption use and individual Freesound licenses. See https://zenodo.org/records/4783391"
+    },
+    "clips": {
+      "repo": "mteb/WikiVideoCaptionMiniIT2VRetrieval",
+      "revision": "f45929afbbd5b83e1abb2e933e5163abc71b8529",
+      "split": "{queries,corpus,qrels}/test",
+      "terms": "Per-file licenses. Check attribution.csv for each photo and video."
+    }
+  },
+  "retrieval": [
+    {"id":"text-en", "dataset":"arguments", "queries":1406, "corpus":8674, "input":["search"], "target":"document"},
+    {"id":"text-bn", "dataset":"bengali", "queries":411, "corpus":297265, "input":["search"], "target":"document"},
+    {"id":"code", "dataset":"python", "queries":1000, "corpus":1000, "input":["code"], "target":"document"},
+    {"id":"image", "dataset":"photos", "queries":1000, "corpus":685, "input":["search"], "target":"image"},
+    {"id":"page", "dataset":"pages", "queries":500, "corpus":500, "input":["search"], "target":"image"},
+    {"id":"speech", "dataset":"speech", "queries":350, "corpus":647, "input":["search"], "target":"audio"},
+    {"id":"sound", "dataset":"sounds", "queries":5225, "corpus":1045, "input":["search"], "target":"audio"},
+    {"id":"video", "dataset":"clips", "queries":1000, "corpus":985, "input":["search"], "target":"video"},
+    {"id":"mixed", "dataset":"clips", "queries":1000, "corpus":985, "input":["image","search"], "target":"video"}
+  ],
+  "smoke": [
+    {"id":"text-en", "parts":[{"search":"When does the morning train leave?"}]},
+    {"id":"text-bn", "parts":[{"search":"সকালের ট্রেন কখন ছাড়ে?"}]},
+    {"id":"passage", "parts":[{"document":"The train leaves at dawn. The next train arrives after lunch.", "repeat":64}]},
+    {"id":"code", "parts":[{"code":"Return the last item in a list"}]},
+    {"id":"source", "parts":[{"document":"def last(items):\n    return items[-1]", "title":"last.py"}]},
+    {"id":"image", "parts":[{"image":"chart.png"}]},
+    {"id":"page", "parts":[{"image":"page.png"}]},
+    {"id":"speech", "parts":[{"audio":"speech.wav"}]},
+    {"id":"sound", "parts":[{"audio":"noise.wav"}]},
+    {"id":"video", "parts":[{"video":"short.mkv"}]},
+    {"id":"long-video", "parts":[{"video":"long.mkv"}]},
+    {"id":"mixed", "parts":[{"image":"chart.png"},{"search":"Find this pattern in motion"}]},
+    {"id":"video-audio", "parts":[{"video":"short.mkv"},{"audio":"speech.wav"}]},
+    {"id":"all", "parts":[{"search":"Find the morning train"},{"image":"page.png"},{"audio":"speech.wav"},{"video":"short.mkv"}]},
+    {"id":"media-limit", "parts":[{"image":"chart.png"},{"document":"train"}], "total_tokens":8192}
+  ],
+  "batches": [["text-en","passage"],["speech","sound"],["video","long-video"],["all","image"]],
+  "token_counts": [511,512,513,514,8191,8192,8193],
+  "policy": {
+    "quality_metrics": ["recall@10","ndcg@10"],
+    "max_absolute_drop": 0.005,
+    "min_speedup": 1.25,
+    "max_p95_ratio": 1.05,
+    "confidence": 0.95,
+    "bootstrap_draws": 10000,
+    "seed": 20261228,
+    "warmups": 3,
+    "paired_blocks": 20,
+    "requests_per_block": 5,
+    "batch_sizes": [1,4]
+  }
+}

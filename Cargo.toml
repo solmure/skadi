@@ -1,0 +1,36 @@
+[package]
+name = "eg2"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[example]]
+name = "cpu_small"
+required-features = ["cpu"]
+
+[features]
+cpu = ["dep:onnx-protobuf", "dep:protobuf", "dep:sha2", "dep:matrixmultiply", "dep:rayon", "inputs"]
+inputs = ["dep:tokenizers", "dep:rustfft", "dep:image"]
+gpu = ["dep:wgpu", "dep:pollster"]
+onnx = ["dep:ort", "inputs"]
+boundaries = ["onnx", "dep:onnx-protobuf", "dep:protobuf"]
+retrieval = ["onnx", "dep:parquet", "dep:sha2"]
+
+[dependencies]
+matrixmultiply = { version = "0.3", optional = true }
+rayon = { version = "1", optional = true }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+parquet = { version = "57", default-features = false, features = ["json", "snap", "zstd"], optional = true }
+sha2 = { version = "0.10", optional = true }
+onnx-protobuf = { version = "0.2.3", optional = true }
+# The generated ONNX bindings check the exact protobuf runtime version.
+protobuf = { version = "=3.4.0", optional = true }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"], optional = true }
+tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"], optional = true }
+rustfft = { version = "6", optional = true }
+image = { version = "0.25", default-features = false, optional = true }
+pollster = { version = "0.4", optional = true }
+wgpu = { version = "27", optional = true, default-features = false, features = ["std", "wgsl", "vulkan", "dx12", "metal"] }
