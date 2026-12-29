@@ -15,7 +15,7 @@ struct Processor {
     audio: Option<Session>,
 }
 
-fn environment() -> Result<ort::environment::Environment> {
+pub(crate) fn environment() -> Result<ort::environment::Environment> {
     let library = env::var_os("ORT_DYLIB_PATH")
         .context("Set ORT_DYLIB_PATH to the ONNX Runtime shared library")?;
     Ok(ort::init_from(library)?.build()?)
@@ -154,6 +154,61 @@ fn embed(backbone: &mut Session, batch: &[&Prepared]) -> Result<Vec<Vec<f32>>> {
         })
         .collect()
 }
+
+/// A reusable CPU reference for comparing text batches with the native engine.
+#[cfg(feature = "cpu")]
+pub struct TextEngine {
+    processor: Processor,
+    backbone: Session,
+}
+
+#[cfg(feature = "cpu")]
+impl TextEngine {
+    pub fn open(root: &Path, grade: &str, threads: usize) -> Result<Self> {
+        Self::open_in(&environment()?, root, grade, threads)
+    }
+
+    pub(crate) fn open_in(
+        environment: &ort::environment::Environment,
+        root: &Path,
+        grade: &str,
+        threads: usize,
+    ) -> Result<Self> {
+        let (processor, backbone) =
+            Processor::load(environment, root, grade, threads, Workload::Backbone)?;
+        Ok(Self {
+            processor,
+            backbone,
+        })
+    }
+
+    pub fn embed_batch(&mut self, dir: &Path, batch: &[&Request]) -> Result<Vec<crate::Embedding>> {
+        let dir = dir.canonicalize()?;
+        let inputs = batch
+            .iter()
+            .map(|request| {
+                ensure!(
+                    request.parts.iter().all(|p| matches!(p, Part::Text(_))),
+                    "The reference text engine accepts only text"
+                );
+                self.processor.prepare(&dir, request)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let vectors = embed(&mut self.backbone, &inputs.iter().collect::<Vec<_>>())?;
+        Ok(inputs
+            .into_iter()
+            .zip(vectors)
+            .map(|(input, values)| crate::Embedding {
+                values,
+                tokens: input.ids.len(),
+                image_rows: 0,
+                video_rows: 0,
+                audio_rows: 0,
+            })
+            .collect())
+    }
+}
+
 #[cfg(feature = "retrieval")]
 pub fn pilot(root: &Path, grade: &str, dir: &Path, task: &str, threads: usize) -> Result<()> {
     let sample = crate::fixtures::retrieval::Sample::load(dir, task)?;

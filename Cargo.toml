@@ -13,6 +13,10 @@ path = "src/main.rs"
 name = "cpu_small"
 required-features = ["cpu"]
 
+[[example]]
+name = "cpu_compare"
+required-features = ["cpu", "onnx"]
+
 [features]
 cpu = ["dep:onnx-protobuf", "dep:protobuf", "dep:sha2", "dep:matrixmultiply", "dep:rayon", "inputs"]
 inputs = ["dep:tokenizers", "dep:rustfft", "dep:image"]
