@@ -1,6 +1,8 @@
-# EmbeddingGemma 2 inference engine
+# Skadi
 
-We want to make [Google's EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) significantly faster on modern CPUs and GPUs. People should be able to switch engines and keep the retrieval quality they already get from their quantized model.
+Skadi is a Rust inference engine for [Google's EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2). Our goal is faster inference on modern CPUs and GPUs while preserving the retrieval quality of each quantized model.
+
+The Cargo package is `solmure-skadi`. Import it as `solmure_skadi` in Rust and run `skadi` on the command line.
 
 The [native Rust CPU engine](docs/cpu.md) runs Q4 and Q8 end to end, including mixed requests. It reads the pinned weights directly. You can use the Rust library or the command line without installing ONNX Runtime. We have initial vector checks on a Ryzen 7 5700U. Speed and retrieval quality are still open.
 
@@ -11,8 +13,8 @@ Point `model` at the local [EG2 export](docs/cpu.md#model-files). The mixed exam
 ```sh
 cargo build --release --locked --features cpu
 work=$(mktemp -d)
-target/release/eg2 fixtures --output "$work/inputs"
-target/release/eg2 cpu "$model" q4 "$work/inputs" all 4 768
+target/release/skadi fixtures --output "$work/inputs"
+target/release/skadi cpu "$model" q4 "$work/inputs" all 4 768
 ```
 
 The [coverage log](docs/coverage.md) separates native results from the [ONNX reference](docs/onnx.md) and [retrieval pilots](docs/pilots.md).

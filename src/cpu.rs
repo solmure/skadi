@@ -203,7 +203,7 @@ pub fn run(
     for (name, v) in cases.split(',').zip(vectors) {
         println!(
             "{}",
-            json!({"case":name,"engine":"eg2-rust","device":"cpu","threads":threads,
+            json!({"case":name,"engine":"skadi","device":"cpu","threads":threads,
             "grade":grade,"dimensions":dim,"tokens":v.tokens,"image_rows":v.image_rows,
             "video_rows":v.video_rows,"audio_rows":v.audio_rows,"batch_ms":elapsed,
             "embedding":v.values})

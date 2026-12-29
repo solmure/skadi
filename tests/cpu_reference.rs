@@ -1,8 +1,8 @@
 #![cfg(all(feature = "cpu", feature = "onnx"))]
 
 use anyhow::{Context, Result, ensure};
-use eg2::{Engine, Request, fixtures};
 use serde::Deserialize;
+use solmure_skadi::{Engine, Request, fixtures};
 use std::{collections::BTreeMap, env, fs, path::PathBuf, process::Command};
 
 #[derive(Deserialize)]
@@ -48,7 +48,7 @@ fn compare_cases(cases: &[&str]) -> Result<()> {
         serde_json::from_slice(&fs::read(dir.join("requests.json"))?)?;
     let mut refs = Vec::new();
     for case in cases {
-        let out = Command::new(env!("CARGO_BIN_EXE_eg2"))
+        let out = Command::new(env!("CARGO_BIN_EXE_skadi"))
             .arg("onnx")
             .arg(&root)
             .arg(&grade)

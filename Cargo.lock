@@ -413,28 +413,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "eg2"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "image",
- "matrixmultiply",
- "onnx-protobuf",
- "ort",
- "parquet",
- "pollster",
- "protobuf",
- "rayon",
- "rustfft",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "tokenizers",
- "wgpu",
-]
-
-[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1514,6 +1492,28 @@ name = "snap"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
+
+[[package]]
+name = "solmure-skadi"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "image",
+ "matrixmultiply",
+ "onnx-protobuf",
+ "ort",
+ "parquet",
+ "pollster",
+ "protobuf",
+ "rayon",
+ "rustfft",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokenizers",
+ "wgpu",
+]
 
 [[package]]
 name = "spirv"

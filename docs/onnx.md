@@ -15,8 +15,8 @@ export ORT_DYLIB_PATH=/path/to/libonnxruntime.so.1.32.0
 model=/path/to/embeddinggemma-2-ONNX
 work=$(mktemp -d)
 cargo build --locked --features onnx
-target/debug/eg2 fixtures --output "$work/inputs"
-target/debug/eg2 onnx "$model" q4 "$work/inputs" all 2
+target/debug/skadi fixtures --output "$work/inputs"
+target/debug/skadi onnx "$model" q4 "$work/inputs" all 2
 ```
 
 The case named `all` puts text, a page, speech and four video frames in a single request. A named case prints a JSON record containing the embedding. Other examples include `text-bn`, `source`, `sound` and `video-audio`. Look up cases in [suite.json](../benchmarks/suite.json).
@@ -24,8 +24,8 @@ The case named `all` puts text, a page, speech and four video frames in a single
 ## Check one grade at a time
 
 ```sh
-target/debug/eg2 onnx "$model" q4 "$work/inputs" smoke 2
-target/debug/eg2 onnx "$model" q8 "$work/inputs" smoke 2
+target/debug/skadi onnx "$model" q4 "$work/inputs" smoke 2
+target/debug/skadi onnx "$model" q8 "$work/inputs" smoke 2
 ```
 
 The smoke command checks 14 individual requests and four padded batches in both orders. It checks the prompts and input order against the embedded manifest. It reuses the prepared media features for the batch checks. Only the backbone is batched. The output is one JSON record per request or batch, with vectors omitted. Setup time goes to standard error.
@@ -40,8 +40,8 @@ Use the same library and model directory as above. Only the tokenizer, backbone 
 
 ```sh
 cargo build --locked --features boundaries
-target/debug/eg2 boundaries "$model" q4 2
-target/debug/eg2 boundaries "$model" q8 2
+target/debug/skadi boundaries "$model" q4 2
+target/debug/skadi boundaries "$model" q8 2
 ```
 
 The runner embeds synthetic sequences of 511, 512, 513 and 514 tokens one at a time. Each JSON line includes the vector for future comparisons. It also extracts the two attention masks from the pinned graph in memory. It compares every bias value against the portable Rust rule, first at the original length and then with right padding to 514. Only the mask check uses padding. The short inputs exercise offsets through 513 in both directions.

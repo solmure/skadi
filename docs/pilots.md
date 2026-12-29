@@ -28,8 +28,8 @@ Check the [dataset terms](suite.md#held-out-retrieval-tasks) and use the revisio
 ```sh
 data=/path/to/local/datasets
 cargo build --locked --features retrieval
-target/debug/eg2 pilot "$model" q4 "$data" text-en 4
-target/debug/eg2 pilot "$model" q8 "$data" text-en 4
+target/debug/skadi pilot "$model" q4 "$data" text-en 4
+target/debug/skadi pilot "$model" q8 "$data" text-en 4
 ```
 
 Choose `text-bn` or `code` to run the other tasks. Each command prints JSON with the sample size, averages and per-query scores. The pilot stops on any input over 2,048 tokens. It never shortens or replaces an example. This guard applies only to the pilot.

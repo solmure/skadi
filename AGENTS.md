@@ -1,4 +1,6 @@
-# Working on this project
+# Working on Skadi
+
+Use `solmure-skadi` for the Cargo package, `solmure_skadi` for Rust imports and `skadi` for the executable. EG2 refers to the EmbeddingGemma 2 model.
 
 Read the [project goals](README.md) and [roadmap](docs/roadmap.md) before changing the design. Check the [benchmark plan](docs/benchmarks.md) before making performance claims. The [research notes](docs/research.md) explain which ideas we've considered.
 

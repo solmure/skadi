@@ -21,9 +21,9 @@ Build with stable Rust. The example uses four threads. Choose a count that suits
 cargo build --release --locked --features cpu
 model=/path/to/embeddinggemma-2-ONNX
 work=$(mktemp -d)
-target/release/eg2 fixtures --output "$work/inputs"
-target/release/eg2 cpu "$model" q4 "$work/inputs" all 4
-target/release/eg2 cpu "$model" q8 "$work/inputs" code,text-bn 4 256
+target/release/skadi fixtures --output "$work/inputs"
+target/release/skadi cpu "$model" q4 "$work/inputs" all 4
+target/release/skadi cpu "$model" q8 "$work/inputs" code,text-bn 4 256
 ```
 
 Each name selects an entry from `requests.json`. Comma-separated names form a batch. The runner prints one JSON line per request in order. The default output size is 768. You can also request 512, 256 or 128. Each vector is normalized after truncation.
@@ -47,10 +47,10 @@ Remove generated fixtures when done. Keep your original media and model files.
 
 ## Rust library
 
-Enable the `cpu` feature. Keep one engine alive to reuse its tokenizer, weights and worker pool. It loads the vision and audio encoders on first use.
+Enable the `cpu` feature on the `solmure-skadi` package. Keep one engine alive to reuse its tokenizer, weights and worker pool. It loads the vision and audio encoders on first use.
 
 ```rust
-use eg2::{Engine, Part, Request};
+use solmure_skadi::{Engine, Part, Request};
 use std::path::Path;
 
 fn encode(model: &Path, inputs: &Path) -> anyhow::Result<Vec<f32>> {

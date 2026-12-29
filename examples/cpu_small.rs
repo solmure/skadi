@@ -1,7 +1,7 @@
 //! Quick local diagnostic. Excludes model loading and JSON I/O.
 use anyhow::{Result, ensure};
-use eg2::{Engine, Part, Request};
 use serde_json::json;
+use solmure_skadi::{Engine, Part, Request};
 use std::{collections::BTreeMap, env, fs, path::Path, time::Instant};
 
 fn main() -> Result<()> {

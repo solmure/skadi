@@ -1,4 +1,4 @@
-//! EmbeddingGemma 2 inference and reference checks.
+//! Skadi runs EmbeddingGemma 2 inference and reference checks.
 
 #[cfg(any(feature = "boundaries", feature = "cpu", test))]
 mod attention;

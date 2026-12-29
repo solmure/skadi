@@ -2,20 +2,20 @@ use anyhow::{Result, bail};
 use std::{env, path::Path};
 
 #[cfg(feature = "cpu")]
-use eg2::cpu;
-use eg2::fixtures;
+use solmure_skadi::cpu;
+use solmure_skadi::fixtures;
 #[cfg(feature = "gpu")]
-use eg2::gpu;
+use solmure_skadi::gpu;
 #[cfg(feature = "onnx")]
-use eg2::onnx;
+use solmure_skadi::onnx;
 
 const USAGE: &str = "Usage:
-  eg2 fixtures [--check-media | --output PATH]
-  eg2 probe-gpu    (build with --features gpu)
-  eg2 cpu MODEL_DIR q4|q8 INPUT_DIR CASE[,CASE...] [THREADS] [DIM]    (build with --features cpu)
-  eg2 boundaries MODEL_DIR q4|q8 [THREADS]    (build with --features boundaries)
-  eg2 pilot MODEL_DIR q4|q8 DATASET_ROOT code|text-en|text-bn [THREADS]    (build with --features retrieval)
-  eg2 onnx MODEL_DIR q4|q8 FIXTURE_DIR CASE|smoke [THREADS]    (build with --features onnx)";
+  skadi fixtures [--check-media | --output PATH]
+  skadi probe-gpu    (build with --features gpu)
+  skadi cpu MODEL_DIR q4|q8 INPUT_DIR CASE[,CASE...] [THREADS] [DIM]    (build with --features cpu)
+  skadi boundaries MODEL_DIR q4|q8 [THREADS]    (build with --features boundaries)
+  skadi pilot MODEL_DIR q4|q8 DATASET_ROOT code|text-en|text-bn [THREADS]    (build with --features retrieval)
+  skadi onnx MODEL_DIR q4|q8 FIXTURE_DIR CASE|smoke [THREADS]    (build with --features onnx)";
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();

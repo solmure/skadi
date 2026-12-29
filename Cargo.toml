@@ -1,8 +1,13 @@
 [package]
-name = "eg2"
+name = "solmure-skadi"
+description = "Skadi is a Rust inference engine for EmbeddingGemma 2"
 version = "0.1.0"
 edition = "2024"
 publish = false
+
+[[bin]]
+name = "skadi"
+path = "src/main.rs"
 
 [[example]]
 name = "cpu_small"
