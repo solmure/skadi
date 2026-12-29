@@ -39,6 +39,13 @@ fn q4_direct_profile() -> Result<()> {
     profile_cases(&["panel", "block"])
 }
 
+#[cfg(feature = "onnx")]
+#[test]
+#[ignore = "requires pinned Q4 backbone, tokenizer and release build"]
+fn q4_columns_profile() -> Result<()> {
+    profile_cases(&["block", "columns"])
+}
+
 fn profile_cases(methods: &[&str]) -> Result<()> {
     let paired = methods.len() == 2;
     ensure!(!cfg!(debug_assertions), "Use a release build");
@@ -57,6 +64,11 @@ fn profile_cases(methods: &[&str]) -> Result<()> {
         .map(|&method| match method {
             "panel" => None,
             "block" => Some(lookup::Experiment::Direct(w4a8::Scaling::Block)),
+            "columns" => Some(lookup::Experiment::Columns(lookup::pack_all(
+                &engine.pool,
+                &engine.model.backbone,
+                w4a8::Columns::pack,
+            ))),
             _ => unreachable!(),
         })
         .collect();
@@ -86,6 +98,7 @@ fn profile_cases(methods: &[&str]) -> Result<()> {
                     position
                 };
                 let method = methods[index];
+                // The two W4A8 layouts must share one exact reference.
                 let reference = &mut references[usize::from(method != "panel")];
                 #[cfg(feature = "onnx")]
                 std::mem::swap(

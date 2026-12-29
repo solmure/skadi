@@ -73,6 +73,7 @@ pub(super) struct Matrix {
 pub(super) enum Experiment {
     Byte(Vec<Matrix>),
     Direct(w4a8::Scaling),
+    Columns(Vec<w4a8::Columns>),
 }
 
 #[cfg(feature = "onnx")]
@@ -90,6 +91,7 @@ impl Experiment {
         match self {
             Self::Byte(matrices) => byte::project(&matrices[index], x).0,
             Self::Direct(scaling) => w4a8::project(w, &w.matrices[index], x, *scaling).0,
+            Self::Columns(matrices) => matrices[index].project(x).0,
         }
     }
 }

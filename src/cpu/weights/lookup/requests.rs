@@ -20,6 +20,12 @@ fn configure(engine: &mut Engine, method: &str) -> Result<()> {
     w.experiment = match method {
         "panel" => None,
         "block" => Some(Experiment::Direct(w4a8::Scaling::Block)),
+        "columns" => Some(Experiment::Columns(pack(
+            &engine.pool,
+            w,
+            w4a8::Columns::pack,
+            w4a8::Columns::bytes,
+        ))),
         "token" => Some(Experiment::Direct(w4a8::Scaling::Token)),
         "byte" => Some(Experiment::Byte(pack(&engine.pool, w, Matrix::pack, |m| {
             size_of_val(m.blocks.as_slice())
@@ -88,6 +94,12 @@ fn q4_direct_requests() -> Result<()> {
     requests(["onnx", "panel", "block", "byte", "token"])
 }
 
+#[test]
+#[ignore = "requires pinned Q4, release build and ONNX Runtime"]
+fn q4_columns_requests() -> Result<()> {
+    requests(["onnx", "panel", "block", "columns"])
+}
+
 fn requests<const N: usize>(methods: [&str; N]) -> Result<()> {
     let (root, threads) = settings()?;
     let texts = short_text::inputs(&root)?;
@@ -96,6 +108,7 @@ fn requests<const N: usize>(methods: [&str; N]) -> Result<()> {
     let environment = crate::onnx::environment()?;
     let dir = tempfile::tempdir()?;
     let mut references = [None, None];
+    let mut direct = [None, None];
     for reverse in [false, true] {
         let mut order = methods;
         if reverse {
@@ -141,6 +154,13 @@ fn requests<const N: usize>(methods: [&str; N]) -> Result<()> {
                     if i >= 3 {
                         samples.push(ns);
                     }
+                    if methods.contains(&"columns") && matches!(method, "block" | "columns") {
+                        let vectors: Vec<_> = output.iter().map(|v| v.values.clone()).collect();
+                        ensure!(
+                            *direct[group].get_or_insert_with(|| vectors.clone()) == vectors,
+                            "Column layout changed text embeddings"
+                        );
+                    }
                     if references[group].is_none() {
                         ensure!(method == "onnx");
                         compare(&output, &output)?;
@@ -176,6 +196,12 @@ fn q4_direct_inputs() -> Result<()> {
     inputs(&["block", "token"])
 }
 
+#[test]
+#[ignore = "requires pinned Q4 media weights, release build and fixture tools"]
+fn q4_columns_inputs() -> Result<()> {
+    inputs(&["block", "columns"])
+}
+
 fn inputs(methods: &[&str]) -> Result<()> {
     let (root, threads) = settings()?;
     let tmp = tempfile::tempdir()?;
@@ -194,6 +220,7 @@ fn inputs(methods: &[&str]) -> Result<()> {
     ensure!((baseline[0].tokens, baseline[1].tokens) == (16, 32));
     let media = engine.embed_batch(&dir, &mixed, 768)?;
     ensure!(media[0].audio_rows > 0 && media[0].image_rows > 0 && media[0].video_rows > 0);
+    let mut direct = None;
     for &method in methods {
         configure(&mut engine, method)?;
         let output = engine.embed_batch(&dir, &unequal, 768)?;
@@ -205,6 +232,17 @@ fn inputs(methods: &[&str]) -> Result<()> {
             );
         }
         let all = engine.embed_batch(&dir, &mixed, 768)?;
+        if methods.contains(&"columns") {
+            let vectors: Vec<_> = output
+                .iter()
+                .chain(&all)
+                .map(|v| v.values.clone())
+                .collect();
+            ensure!(
+                *direct.get_or_insert_with(|| vectors.clone()) == vectors,
+                "Column layout changed unequal or mixed embeddings"
+            );
+        }
         println!(
             "{}",
             json!({"method":method,"threads":threads,"unequal_vs_native":compare(&baseline,&output)?,

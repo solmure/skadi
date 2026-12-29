@@ -115,10 +115,23 @@ fn q4_direct_order_check() -> Result<()> {
     run(&[16, 128], true, Trial::Direct)
 }
 
+#[test]
+#[ignore = "requires a release build and the pinned Q4 backbone"]
+fn q4_columns_trial() -> Result<()> {
+    run(&[16, 128], false, Trial::Columns)
+}
+
+#[test]
+#[ignore = "requires a release build and the pinned Q4 backbone"]
+fn q4_columns_order_check() -> Result<()> {
+    run(&[16, 128], true, Trial::Columns)
+}
+
 enum Trial {
     Fp,
     Byte,
     Direct,
+    Columns,
 }
 
 #[derive(Default, serde::Serialize)]
@@ -165,6 +178,52 @@ fn direct_trial(
             _ => unreachable!(),
         }
     });
+    Ok(())
+}
+
+fn column_trial(
+    w: &Weights,
+    ids: &[usize],
+    matrices: &[w4a8::Columns],
+    x: &[f32],
+    rows: usize,
+) -> Result<()> {
+    use w4a8::Scaling::Block;
+    let mut samples = Vec::new();
+    for (&i, m) in ids.iter().zip(matrices) {
+        let p = &w.matrices[i];
+        let input = &x[..rows * p.width];
+        let panel = w.short_linear(p, input);
+        let (direct, _) = w4a8::project(w, p, input, Block);
+        w4a8::verify(w, p, input, Block, &direct);
+        let (grouped, _) = m.project(input);
+        ensure!(
+            direct == grouped,
+            "Column layout mismatch on matrix {i} at {rows} rows"
+        );
+        let mut sample: [DirectSample; 3] = Default::default();
+        sample[1].vs_panel = drift(&panel, &direct)?;
+        sample[2].vs_panel = drift(&panel, &grouped)?;
+        samples.push(sample);
+    }
+    let orders = [[0, 1, 2], [2, 1, 0], [0, 2, 1], [1, 2, 0]];
+    measure(
+        w,
+        ids,
+        rows,
+        samples,
+        ["panel", "block", "columns"],
+        orders,
+        |method, j, p| {
+            let input = &x[..rows * p.width];
+            match method {
+                0 => (w.short_linear(p, input), Duration::ZERO),
+                1 => w4a8::project(w, p, input, Block),
+                2 => matrices[j].project(input),
+                _ => unreachable!(),
+            }
+        },
+    );
     Ok(())
 }
 
@@ -245,6 +304,23 @@ fn run(row_counts: &[usize], reverse: bool, trial: Trial) -> Result<()> {
     let avx2 = byte::vector_available();
     pool.install(|| -> Result<()> {
         let start = Instant::now();
+        if matches!(trial, Trial::Columns) {
+            let matrices: Vec<_> = ids
+                .iter()
+                .map(|&i| w4a8::Columns::pack(&w, &w.matrices[i]))
+                .collect();
+            let pack_ms = start.elapsed().as_secs_f64() * 1000.;
+            let bytes: usize = matrices.iter().map(w4a8::Columns::bytes).sum();
+            println!(
+                "{}",
+                json!({"grade":"q4","threads":threads,"avx2":avx2,"reverse":reverse,
+                "open_ms":open_ms,"pack_ms":pack_ms,"packed_bytes":bytes,"packed_for":"columns"})
+            );
+            for &rows in row_counts {
+                column_trial(&w, &ids, &matrices, &x, rows)?;
+            }
+            return Ok(());
+        }
         let matrices: Vec<_> = ids
             .iter()
             .map(|&i| Matrix::pack(&w, &w.matrices[i]))

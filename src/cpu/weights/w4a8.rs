@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 
 #[cfg(target_arch = "x86_64")]
 mod avx2;
+mod columns;
+pub(super) use columns::Columns;
 
 const ROWS: usize = 4;
 
