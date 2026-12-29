@@ -1,0 +1,1 @@
+{"blocks":8192,"index":3,"rows":1,"samples":[{"reduce_ns":86744,"scale_ns":56293,"select_ns":156865,"write_ns":2863},{"reduce_ns":96871,"scale_ns":88350,"select_ns":131652,"write_ns":3213},{"reduce_ns":72636,"scale_ns":54756,"select_ns":186478,"write_ns":2375},{"reduce_ns":100992,"scale_ns":58737,"select_ns":141290,"write_ns":2793}]}

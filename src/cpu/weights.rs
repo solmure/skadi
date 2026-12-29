@@ -8,6 +8,8 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashMap, fs, ops::Range, path::Path};
 
 #[cfg(test)]
+mod lookup;
+#[cfg(test)]
 mod profile;
 #[cfg(test)]
 #[path = "../../benchmarks/short_text.rs"]
@@ -43,6 +45,8 @@ struct Packed {
 }
 
 pub struct Weights {
+    #[cfg(all(test, feature = "onnx"))]
+    experiment: Option<lookup::Experiment>,
     #[cfg(test)]
     profile: Option<profile::Log>,
     data: Vec<u8>,
@@ -161,6 +165,8 @@ impl Weights {
             }
         }
         Ok(Self {
+            #[cfg(all(test, feature = "onnx"))]
+            experiment: None,
             #[cfg(test)]
             profile: None,
             data,
@@ -241,6 +247,10 @@ impl Weights {
     }
 
     fn project_linear(&self, index: usize, x: &[f32]) -> Vec<f32> {
+        #[cfg(all(test, feature = "onnx"))]
+        if let Some(experiment) = &self.experiment {
+            return experiment.project(self, index, x);
+        }
         let p = &self.matrices[index];
         let tokens = x.len() / p.width;
         if (1..=PANEL_ROWS).contains(&tokens) {
@@ -338,6 +348,8 @@ fn short_projection_matches_dense_across_panel_and_dispatch_boundaries() {
             .map(|i| (1 + i % 11) as f32 / 128.)
             .collect();
         let w = Weights {
+            #[cfg(feature = "onnx")]
+            experiment: None,
             profile: None,
             bits,
             data: (0..total).map(|i| (i * 31 + i / 7) as u8).collect(),
