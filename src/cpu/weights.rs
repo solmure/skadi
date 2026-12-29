@@ -8,6 +8,11 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashMap, fs, ops::Range, path::Path};
 
 #[cfg(test)]
+mod profile;
+#[cfg(test)]
+#[path = "../../benchmarks/short_text.rs"]
+mod short_text;
+#[cfg(test)]
 mod timings;
 
 // Count all input rows in the group. See docs/cpu-projections.md for the
@@ -38,6 +43,8 @@ struct Packed {
 }
 
 pub struct Weights {
+    #[cfg(test)]
+    profile: Option<profile::Log>,
     data: Vec<u8>,
     bits: usize,
     floats: HashMap<String, Vec<f32>>,
@@ -154,6 +161,8 @@ impl Weights {
             }
         }
         Ok(Self {
+            #[cfg(test)]
+            profile: None,
             data,
             bits,
             floats,
@@ -216,6 +225,22 @@ impl Weights {
     }
 
     pub fn linear(&self, index: usize, x: &[f32]) -> Vec<f32> {
+        // Time the whole projection once, including the join of all workers.
+        #[cfg(test)]
+        let timer = self
+            .profile
+            .as_ref()
+            .map(|log| (log, std::time::Instant::now()));
+        let output = self.project_linear(index, x);
+        #[cfg(test)]
+        if let Some((log, start)) = timer {
+            let end = std::time::Instant::now();
+            log.lock().unwrap().push((index, start, end));
+        }
+        output
+    }
+
+    fn project_linear(&self, index: usize, x: &[f32]) -> Vec<f32> {
         let p = &self.matrices[index];
         let tokens = x.len() / p.width;
         if (1..=PANEL_ROWS).contains(&tokens) {
@@ -313,6 +338,7 @@ fn short_projection_matches_dense_across_panel_and_dispatch_boundaries() {
             .map(|i| (1 + i % 11) as f32 / 128.)
             .collect();
         let w = Weights {
+            profile: None,
             bits,
             data: (0..total).map(|i| (i * 31 + i / 7) as u8).collect(),
             floats: HashMap::from([(name.clone(), scales)]),
