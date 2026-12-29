@@ -8,7 +8,7 @@ A 16-token request gave the old matrix multiplication just one group of input ro
 
 The [new path](../src/cpu/weights.rs) divides the output columns among workers. Each worker expands up to 256 KiB of weights at a time and multiplies them immediately. The block scales, zero points, FP32 arithmetic and order of the dot products stay the same.
 
-We use this path for 1 through 96 input rows. For the backbone, count all tokens in a group of requests. The cutoff is provisional. We timed two lengths, 16 and 70. Longer inputs still use the original implementation.
+This run used the new path for 1 through 96 input rows. For the backbone, count all tokens in a group of requests. We timed two lengths, 16 and 70. A [later comparison](cpu-projections.md) tested both paths through 512 rows and raised the cutoff to 256.
 
 ## Local observations
 

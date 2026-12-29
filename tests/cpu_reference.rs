@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
-use solmure_skadi::{Engine, Request, fixtures};
+use solmure_skadi::{Engine, Part, Request, fixtures};
 use std::{collections::BTreeMap, env, fs, path::PathBuf, process::Command};
 
 #[derive(Deserialize)]
@@ -35,6 +35,33 @@ fn mixed_cpu_matches_reference() -> Result<()> {
 #[ignore = "requires EG2 backbone, ONNX Runtime and FFmpeg fixture tools"]
 fn short_cpu_matches_reference() -> Result<()> {
     compare_cases(&["code", "text-en", "text-bn", "source"])
+}
+
+#[test]
+#[ignore = "requires a pinned EG2 backbone"]
+fn uneven_batches_across_projection_cutoff() -> Result<()> {
+    let root = PathBuf::from(env::var_os("EG2_MODEL_DIR").context("Set EG2_MODEL_DIR")?);
+    let grade = env::var("EG2_GRADE")?;
+    let threads = env::var("EG2_THREADS").unwrap_or_else(|_| "1".into());
+    let mut engine = Engine::open(&root, &grade, threads.parse()?)?;
+    let query = |text: &str, tokens| Request {
+        parts: vec![Part::Text(format!("task: search result | query: {text}"))],
+        total_tokens: Some(tokens),
+    };
+    // The single requests use panels. At 257 total rows the batch uses
+    // the full matrix, with the same positions and pooling per request.
+    let a = query("morning train", 97);
+    let first = engine.embed(&root, &a, 768)?;
+    for length in [159, 160] {
+        let b = query("indoor plants", length);
+        let second = engine.embed(&root, &b, 768)?;
+        let batch = engine.embed_batch(&root, &[&a, &b], 768)?;
+        assert_eq!(batch.len(), 2);
+        assert_eq!((batch[0].tokens, batch[1].tokens), (97, length));
+        assert_eq!(batch[0].values, first.values);
+        assert_eq!(batch[1].values, second.values);
+    }
+    Ok(())
 }
 
 fn compare_cases(cases: &[&str]) -> Result<()> {

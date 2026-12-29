@@ -7,6 +7,13 @@ use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, fs, ops::Range, path::Path};
 
+#[cfg(test)]
+mod timings;
+
+// Count all input rows in the group. See docs/cpu-projections.md for the
+// measured crossover between output panels and a fully decoded matrix.
+const PANEL_ROWS: usize = 256;
+
 pub fn verified(root: &Path, file: &str) -> Result<Vec<u8>> {
     let digest = include_str!("../../benchmarks/onnx.sha256")
         .lines()
@@ -211,10 +218,11 @@ impl Weights {
     pub fn linear(&self, index: usize, x: &[f32]) -> Vec<f32> {
         let p = &self.matrices[index];
         let tokens = x.len() / p.width;
-        if (1..=96).contains(&tokens) {
-            return self.short_linear(p, x);
+        if (1..=PANEL_ROWS).contains(&tokens) {
+            self.short_linear(p, x)
+        } else {
+            self.dense_linear(p, x)
         }
-        self.dense_linear(p, x)
     }
 
     // A short sequence has too few input rows to distribute well. Split
@@ -319,7 +327,7 @@ fn short_projection_matches_dense_across_panel_and_dispatch_boundaries() {
             tables: vec![],
             nodes: vec![],
         };
-        for count in [1, 16, 70, 96, 97] {
+        for count in [1, 16, 70, 96, 97, 128, PANEL_ROWS, PANEL_ROWS + 1] {
             let x: Vec<_> = (0..count * width).map(|i| (i % 29) as f32 - 14.).collect();
             pool.install(|| {
                 assert_eq!(w.linear(0, &x), w.dense_linear(&w.matrices[0], &x));

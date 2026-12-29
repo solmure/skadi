@@ -68,7 +68,7 @@ Use `engine.embed_batch(inputs, &[&query, &document], 768)` to encode independen
 
 ## What runs
 
-- The [importer](../src/cpu/weights.rs) reads the original Q4 or Q8 blocks, scales and zero points. Embedding lookups unpack individual rows. For up to 96 input rows, workers split the output columns and unpack small groups of weights as needed. Larger projections still expand a full matrix. The [math code](../src/cpu/math.rs) uses matrixmultiply for FP32 products and Rayon for parallel work.
+- The [importer](../src/cpu/weights.rs) reads the original Q4 or Q8 blocks, scales and zero points. Embedding lookups unpack individual rows. For up to [256 input rows](cpu-projections.md), workers split the output columns and unpack small groups of weights as needed. Larger projections still expand a full matrix. The [math code](../src/cpu/math.rs) uses matrixmultiply for FP32 products and Rayon for parallel work.
 - The [vision tower](../src/cpu/vision.rs) processes valid patches, applies two-dimensional rotary positions and pools 3 by 3 groups. The [audio tower](../src/cpu/audio.rs) subsamples log mel features and applies local attention, clipping and depthwise convolutions. Each audio part supports up to 30 seconds.
 - The [backbone](../src/cpu/backbone.rs) merges the features with token embeddings. Its 24 layers alternate groups of five sliding layers with one full attention layer. The sliding window includes keys up to 512 positions on either side. Attention processes up to 128 queries at a time.
 

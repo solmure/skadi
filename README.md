@@ -4,7 +4,9 @@ Skadi is a Rust inference engine for [Google's EmbeddingGemma 2](https://hugging
 
 The Cargo package is `solmure-skadi`. Import it as `solmure_skadi` in Rust and run `skadi` on the command line.
 
-The [native Rust CPU engine](docs/cpu.md) runs Q4 and Q8 end to end, including mixed requests. It reads the pinned weights directly. You can use the Rust library or the command line without installing ONNX Runtime. We have initial vector checks on a Ryzen 7 5700U. Speed and retrieval quality are still open.
+The [native Rust CPU engine](docs/cpu.md) runs Q4 and Q8 end to end, including mixed requests. It reads the pinned weights directly. You can use the Rust library or the command line without installing ONNX Runtime.
+
+In a [small text comparison](docs/cpu-projections.md#end-to-end-check) on a Ryzen 7 5700U, Skadi had lower median latency than ONNX Runtime in six of eight Q8 cases and none at Q4. We still need to measure retrieval quality and performance across modalities.
 
 ## Run the engine
 
