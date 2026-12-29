@@ -12,6 +12,17 @@ Read the [project goals](README.md) and [roadmap](docs/roadmap.md) before changi
 - Keep a portable implementation for every optimized operation. Detect hardware features at runtime. Keep local tuning out of default build flags.
 - Test on real hardware before claiming support. Say when a GPU run used the CPU for any model operations.
 
+## Start performance work with a research question
+
+The current engine is our control. Read the [research notes](docs/research.md) and the [active experiment](docs/q4-research.md) before choosing an optimization.
+
+1. Identify a measured bottleneck and estimate how much faster that part must get to affect the whole request. Use the current engine for this estimate. Avoid open-ended tuning of threads, tile sizes or cutoffs.
+2. Check the original papers. Favor peer-reviewed work from the last two years at leading AI and systems venues. State which idea we are testing, what differs on EG2 and what evidence would disprove our prediction. For an original idea, explain how it differs from the closest work.
+3. Before coding, record the prediction, control, inputs, costs, quality checks and stop condition. Use a small Rust experiment on real EG2 shapes. Change one thing at a time so we can tell what helped. Include setup and conversion costs.
+4. Record the outcome, including negative or inconclusive results. Link the code and measurements. Distinguish a paper we read, an idea we adapted and a result we reproduced. Keep experimental paths separate until validated. Apply the [benchmark plan](docs/benchmarks.md) before claiming a win.
+
+Use engineering work to establish controls, test a prediction or carry a proven idea into the engine. Routine fixes, correctness checks and maintenance can proceed directly.
+
 ## Work in small steps
 
 Build from the bottom up on the local CPU. Keep the Rust engine usable without ONNX Runtime. Use the pinned exports as data and the separate ONNX runner as a reference. Check each new operation as you add it. Once the end-to-end path works, widen the comparisons before tuning. Keep GPU work and other machines on the [roadmap](docs/roadmap.md).

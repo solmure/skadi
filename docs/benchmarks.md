@@ -4,13 +4,14 @@ A result answers one question at a time. For example, how much faster is Q4 imag
 
 ## References to try first
 
-These are candidates from the published file lists. We haven't run a full comparison yet.
+On CPU, compare with ONNX Runtime and llama.cpp. ONNX Runtime gives us a control using the exact same files. The GGUF comparisons also measure the effect of changing the quantizer. We've run [small ONNX comparisons](cpu-projections.md). We haven't timed llama.cpp locally.
 
 | Grade | Runtime and files | What to check |
 | --- | --- | --- |
 | Q4 | ONNX Runtime with [ONNX Community](https://huggingface.co/onnx-community/embeddinggemma-2-ONNX/tree/main/onnx) | Use `model_q4`, `vision_encoder_q4` and `audio_encoder_q4`. |
 | Q8 | ONNX Runtime with the [same export](https://huggingface.co/onnx-community/embeddinggemma-2-ONNX) | Use the three `_quantized` graphs. The card calls this grade `q8`. |
 | Q8 | llama.cpp with [ggml-org GGUF](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/tree/main) | Pair the Q8_0 backbone with the Q8_0 multimodal projector file. Check each media path. |
+| Q4 backbone | llama.cpp with [Unsloth at 031f0d4](https://huggingface.co/unsloth/embeddinggemma-2-GGUF/tree/031f0d4b35536f69ab3509d4893c923264fcf253) | Inspect the tensor mix in `embeddinggemma-2-UD-Q4_K_XL.gguf`. The listed projectors are Q8_0, F16 and BF16. Score Q4 text and code separately from mixed-grade media. |
 | Q4 backbone | llama.cpp with [AtomicChat GGUF](https://huggingface.co/AtomicChat/embeddinggemma-2-GGUF) | Check the AD-Q4_K_M tensor mix. Pairing it with Q8_0 media encoders makes a mixed-grade run. |
 | Diagnostic | [EG2 FP32 export](https://huggingface.co/onnx-community/embeddinggemma-2-ONNX) through native ONNX Runtime | Check preprocessing against [Google's EG2 specification](https://huggingface.co/google/embeddinggemma-2) and measure quantization drift. |
 
@@ -21,6 +22,19 @@ The file listings reviewed in Phase 0 pointed to [ONNX Community da4d251](https:
 Record model revision and file hashes, runtime commit or version, weight formats by component, group sizes, scales, zero points, activation and accumulator types, and any higher precision exceptions. Include the weight size and peak memory. Keep mixed grades separate.
 
 Compare the same weights on both engines whenever possible. If we also change the quantizer, publish a separate comparison against the original release. That result includes both changes.
+
+## Qualify each runtime
+
+- Start with the pinned EG2 prompt, token IDs, pooling and output size. Change just the image, audio or video while keeping the text constant. Verify that the engine consumed the media and that each change affects the output. A [llama.cpp report](https://github.com/ggml-org/llama.cpp/issues/30082) showed how an unexpected request format could silently produce a text-only result. Repeat the check on the exact build and interface we time.
+- Use warm in-process calls on the same physical cores where possible. Record CPU affinity, worker counts and whether siblings share a core. The earlier four-thread runs had no explicit core pinning. Measure HTTP, wrappers such as Ollama or LM Studio, and queue time separately from local inference.
+- On edge devices, consider ONNX Runtime and LiteRT-LM. The [LiteRT EG2 bundle card](https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/blob/main/README.md) lists a Q4 transformer and embeddings, Q8 vision and mixed 2/4/8-bit audio. Check the text-only bundle separately for Q4 eligibility. Keep the full media comparison mixed-grade.
+- On Apple Silicon investigate MLX. For concurrent GPU serving investigate vLLM and SGLang. For browser or mobile deployments investigate Transformers.js and MediaPipe. Confirm EG2, available modalities, quantization, device execution and fallback on each build before including it. These are leads for future hardware.
+
+## Extra CPU checks
+
+Keep the [version 1 schedule](suite.md#timing-inputs) intact. For a separate mixed-length pilot, use the same pinned inputs in the same order across engines. Record useful tokens per second, vectors per second, padded tokens and p50/p95 latency. If a scheduler regroups requests, include the wait, restore the original output order and report that run separately. Freeze a corpus and order before scaling to 1,000 chunks.
+
+Start at 16 and 128 tokens. Add 512 tokens, one image, one short audio clip and mixed input when resources allow. Time raw input through the normalized embedding. Report model open, first embedding, first use of each media tower, warm calls and peak resident memory separately. Keep preprocessing and output dimensions equivalent.
 
 ## What counts as a win
 

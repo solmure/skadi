@@ -1,8 +1,14 @@
 # Research notes for Q4 and Q8
 
-Reviewed 28 December 2026. This list uses the 2025 and 2026 conference publication years. It includes a CPU paper from EuroSys alongside the AI and ML systems papers.
+Reviewed 28 December 2026. We revisited T-MAC and QServe on 29 December. This list uses the 2025 and 2026 conference publication years. It includes a CPU paper from EuroSys alongside the AI and ML systems papers.
 
 Most authors tested other models. An embedding request processes the whole input at once. A speedup for generating one token at a time may disappear when we encode a page or a video.
+
+## What Skadi has tested
+
+Our [CPU baseline](cpu-projections.md) decodes weights to FP32 before multiplication. Its panel size and cutoff came from local engineering work. The [attention code](../src/cpu/math.rs) uses visible token ranges, an idea shared with the masking papers below. We have no paper reproduction results so far.
+
+Our [projection and gate profiles](q4-profile.md) led to an [FP32 lookup trial](q4-lookup.md) using T-MAC's mirror symmetry. FP32 lookup lost to panels at both row counts. [Signed byte tables](q4-byte.md) helped single queries. [Direct W4A8 multiplication](q4-w4a8.md) helped more, but batch results varied. [Grouping output columns](q4-columns.md) preserved the direct W4A8 results and cut projection time in the real batch. Next check [retrieval against ONNX Q4](q4-research.md#next-experiment).
 
 ## What to try first
 
@@ -15,19 +21,33 @@ Most authors tested other models. An embedding request processes the whole input
 
 W4A8 means four bits per weight and eight bits per activation. Q4 alone tells us less. Always check the export. Capture real matrix shapes from the backbone and both media encoders before writing a kernel benchmark.
 
+## What to test alongside multiplication
+
+The [Q4 timing replay](q4-research.md#what-the-replay-suggests) puts gate work first among the other stages. Pair each idea with the current Rust implementation. Measure the change alone before testing combinations and keep the original input order and output dimensions.
+
+| Area | What Skadi does today | Experiment and reason to stop |
+| --- | --- | --- |
+| Gates | The [backbone](../src/cpu/backbone.rs) already multiplies GELU results by the other gate input in one loop. The feed-forward path then compacts the rows. | Time GELU, multiplication and compaction separately. Try writing directly to compact output. Test [fused INT8 conversion](q4-research.md#separate-integer-experiment) later. Drop extra packing if it cancels the saving. |
+| Attention | RoPE runs in place. [Attention](../src/cpu/math.rs) tiles queries and materializes scores over the visible keys for each tile. | Test streaming key tiles with online softmax. Measure peak scratch space, runtime and output error on both sides of the 512-token window. Keep the current path where extra passes cost more. |
+| Unequal batches | Projections already share a flat token buffer. Each sequence has its own attention and positions. | Sorting cannot remove padding we already avoid. Test whether grouping by length improves worker balance enough to cover sorting and waiting. Reject it if p95 regresses beyond the benchmark limit. |
+| Loading and memory | The [Rust API](../src/cpu.rs) works in process and loads each media encoder on first use. | Measure first use separately from warm reuse. Try reusable scratch buffers where allocations are costly. Compare memory mapping with verified reads only if startup or resident memory is a problem. Include verification and page faults. |
+| Scheduling | Each engine owns a Rayon pool. | Measure wakeup time before changing worker policy. Compare scheduling across sequences with splitting heads or tiles. Count idle CPU use and power as costs of spinning. Keep the machine responsive. |
+| Media | FFmpeg decodes inputs. Rust prepares patches and audio features. | Time decode, resizing, normalization and mel extraction separately. Try SIMD and buffer reuse before device offload. Include transfers and compare features, timestamps and mixed outputs. |
+| Final vectors | Pooling truncates to the requested size before L2 normalization. It still receives a full projected tensor. | If profiling justifies it, try accumulating the requested prefix during the final projection. Check all four output sizes. Binary or INT8 storage is a separate retrieval experiment. |
+
 ## Low-bit matrix multiplication
 
 ### [T-MAC](https://tingcao952.github.io/publication/2025-05-01-eurosys-tmac) · EuroSys 2025
 
 The CPU builds tables of partial sums from the input. Packed weight bits select entries, avoiding a full conversion to floating point. The [implementation](https://github.com/microsoft/T-MAC) is a useful reference for CPU layouts.
 
-Try this for Q4 alongside a simpler SIMD loop. Measure short queries, batches and long sequences. Table work grows with bit width, so Q8 needs its own approach.
+The [paper](https://arxiv.org/pdf/2407.00088) uses groups of four input values and 16 table entries. Its AVX2 byte lookup depends on entry precision. It also measures matrix multiplication at 256 input positions, while the end-to-end results measure token generation. Test the cost of building and reading tables across EG2 input lengths. Table work grows with bit width, so Q8 needs its own approach.
 
 ### [QServe](https://mlsys.org/2025/papers/b169cc82-482c-58b0-a529-d82a243b0ad2) · MLSys 2025
 
 The authors traced substantial GPU cost to converting low-bit weights and partial sums. They reorganized weights around the instructions used in the W4A8 kernel.
 
-Try packing once at load time and applying scales while computing each tile. Check the whole request including activation conversion. EG2 uses bidirectional attention, so the paper's cache for autoregressive decoding doesn't apply.
+The [paper's layout experiment](https://proceedings.mlsys.org/paper_files/paper/2025/file/fbe2b2f74a2ece8070d8fb073717bda6-Paper-Conference.pdf#page=6) motivates ordering weights for the instructions that consume them. Our [AVX2 adaptation](q4-columns.md) grouped eight output columns, reused each decoded block across four input rows and avoided a horizontal reduction across output lanes. On the Ryzen, projection time fell from 185.46 to 111.80 ms in the four-query profile. The authors used NVIDIA GPUs and eight-bit activations. EG2 uses bidirectional attention, so the paper's cache for autoregressive decoding doesn't apply.
 
 ### [any4](https://proceedings.mlr.press/v267/elhoushi25a.html) · ICML 2025
 
