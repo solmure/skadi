@@ -19,6 +19,8 @@ fn configure(engine: &mut Engine, method: &str) -> Result<()> {
     ensure!(w.bits == 4 && w.matrices.len() == 146);
     w.experiment = match method {
         "panel" => None,
+        "block" => Some(Experiment::Direct(w4a8::Scaling::Block)),
+        "token" => Some(Experiment::Direct(w4a8::Scaling::Token)),
         "byte" => Some(Experiment::Byte(pack(&engine.pool, w, Matrix::pack, |m| {
             size_of_val(m.blocks.as_slice())
         }))),
@@ -78,6 +80,12 @@ fn compare(reference: &[Embedding], output: &[Embedding]) -> Result<serde_json::
 #[ignore = "requires pinned Q4, release build and ONNX Runtime"]
 fn q4_byte_requests() -> Result<()> {
     requests(["onnx", "panel", "byte"])
+}
+
+#[test]
+#[ignore = "requires pinned Q4, release build and ONNX Runtime"]
+fn q4_direct_requests() -> Result<()> {
+    requests(["onnx", "panel", "block", "byte", "token"])
 }
 
 fn requests<const N: usize>(methods: [&str; N]) -> Result<()> {
@@ -160,6 +168,12 @@ fn requests<const N: usize>(methods: [&str; N]) -> Result<()> {
 #[ignore = "requires pinned Q4 media weights, release build and fixture tools"]
 fn q4_byte_inputs() -> Result<()> {
     inputs(&["byte"])
+}
+
+#[test]
+#[ignore = "requires pinned Q4 media weights, release build and fixture tools"]
+fn q4_direct_inputs() -> Result<()> {
+    inputs(&["block", "token"])
 }
 
 fn inputs(methods: &[&str]) -> Result<()> {

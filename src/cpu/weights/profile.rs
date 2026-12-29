@@ -32,6 +32,13 @@ fn q4_profile() -> Result<()> {
     profile_cases(&["panel"])
 }
 
+#[cfg(feature = "onnx")]
+#[test]
+#[ignore = "requires pinned Q4 backbone, tokenizer and release build"]
+fn q4_direct_profile() -> Result<()> {
+    profile_cases(&["panel", "block"])
+}
+
 fn profile_cases(methods: &[&str]) -> Result<()> {
     let paired = methods.len() == 2;
     ensure!(!cfg!(debug_assertions), "Use a release build");
@@ -44,6 +51,15 @@ fn profile_cases(methods: &[&str]) -> Result<()> {
     let mut engine = Engine::open(root, "q4", threads)?;
     let count = engine.model.backbone.matrices.len();
     ensure!(count == 146);
+    #[cfg(feature = "onnx")]
+    let mut experiments: Vec<_> = methods
+        .iter()
+        .map(|&method| match method {
+            "panel" => None,
+            "block" => Some(lookup::Experiment::Direct(w4a8::Scaling::Block)),
+            _ => unreachable!(),
+        })
+        .collect();
     let dir = tempfile::tempdir()?;
     for (group, size) in [(0, 1), (1, 4)] {
         if paired && size == 1 {
@@ -71,6 +87,11 @@ fn profile_cases(methods: &[&str]) -> Result<()> {
                 };
                 let method = methods[index];
                 let reference = &mut references[usize::from(method != "panel")];
+                #[cfg(feature = "onnx")]
+                std::mem::swap(
+                    &mut engine.model.backbone.experiment,
+                    &mut experiments[index],
+                );
                 let first = if paired {
                     block > 2
                 } else {
@@ -122,6 +143,11 @@ fn profile_cases(methods: &[&str]) -> Result<()> {
                         }
                     }
                 }
+                #[cfg(feature = "onnx")]
+                std::mem::swap(
+                    &mut engine.model.backbone.experiment,
+                    &mut experiments[index],
+                );
             }
         }
         for sample in samples {

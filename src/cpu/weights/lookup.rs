@@ -72,6 +72,7 @@ pub(super) struct Matrix {
 #[cfg(feature = "onnx")]
 pub(super) enum Experiment {
     Byte(Vec<Matrix>),
+    Direct(w4a8::Scaling),
 }
 
 #[cfg(feature = "onnx")]
@@ -85,9 +86,10 @@ pub(super) fn pack_all<T: Send>(
 
 #[cfg(feature = "onnx")]
 impl Experiment {
-    pub(super) fn project(&self, _w: &Weights, index: usize, x: &[f32]) -> Vec<f32> {
+    pub(super) fn project(&self, w: &Weights, index: usize, x: &[f32]) -> Vec<f32> {
         match self {
             Self::Byte(matrices) => byte::project(&matrices[index], x).0,
+            Self::Direct(scaling) => w4a8::project(w, &w.matrices[index], x, *scaling).0,
         }
     }
 }

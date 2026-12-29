@@ -16,6 +16,8 @@ mod profile;
 mod short_text;
 #[cfg(test)]
 mod timings;
+#[cfg(test)]
+mod w4a8;
 
 // Count all input rows in the group. See docs/cpu-projections.md for the
 // measured crossover between output panels and a fully decoded matrix.

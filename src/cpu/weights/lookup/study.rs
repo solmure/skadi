@@ -103,9 +103,110 @@ fn q4_byte_order_check() -> Result<()> {
     run(&[16, 128], true, Trial::Byte)
 }
 
+#[test]
+#[ignore = "requires a release build and the pinned Q4 backbone"]
+fn q4_direct_trial() -> Result<()> {
+    run(&[16, 128], false, Trial::Direct)
+}
+
+#[test]
+#[ignore = "requires a release build and the pinned Q4 backbone"]
+fn q4_direct_order_check() -> Result<()> {
+    run(&[16, 128], true, Trial::Direct)
+}
+
 enum Trial {
     Fp,
     Byte,
+    Direct,
+}
+
+#[derive(Default, serde::Serialize)]
+struct DirectSample {
+    vs_panel: Drift,
+    setup_ns: [u128; 4],
+    total_ns: [u128; 4],
+}
+
+fn direct_trial(
+    w: &Weights,
+    ids: &[usize],
+    matrices: &[Matrix],
+    x: &[f32],
+    rows: usize,
+) -> Result<()> {
+    use w4a8::Scaling::{Block, Token};
+    let mut samples = Vec::new();
+    for (&i, m) in ids.iter().zip(matrices) {
+        let p = &w.matrices[i];
+        let input = &x[..rows * p.width];
+        let panel = w.short_linear(p, input);
+        let (bytes, _) = byte::project(m, input);
+        byte::verify_first_row(m, input, &bytes);
+        let mut sample: [DirectSample; 4] = Default::default();
+        sample[1].vs_panel = drift(&panel, &bytes)?;
+        for (s, scale) in sample[2..].iter_mut().zip([Block, Token]) {
+            let (y, _) = w4a8::project(w, p, input, scale);
+            w4a8::verify(w, p, input, scale, &y);
+            s.vs_panel = drift(&panel, &y)?;
+        }
+        samples.push(sample);
+    }
+    // Each method runs in every position. Reverse each pair of passes.
+    let names = ["panel", "byte", "block", "token"];
+    let orders = [[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2]];
+    measure(w, ids, rows, samples, names, orders, |method, j, p| {
+        let input = &x[..rows * p.width];
+        match method {
+            0 => (w.short_linear(p, input), Duration::ZERO),
+            1 => byte::project(&matrices[j], input),
+            2 => w4a8::project(w, p, input, Block),
+            3 => w4a8::project(w, p, input, Token),
+            _ => unreachable!(),
+        }
+    });
+    Ok(())
+}
+
+fn measure<const N: usize>(
+    w: &Weights,
+    ids: &[usize],
+    rows: usize,
+    mut samples: Vec<[DirectSample; N]>,
+    names: [&str; N],
+    orders: [[usize; N]; 4],
+    project: impl Fn(usize, usize, &Packed) -> (Vec<f32>, Duration),
+) {
+    let mut totals = [[0u128; 4]; N];
+    for (pass, order) in orders.into_iter().enumerate() {
+        for method in order {
+            let sweep = Instant::now();
+            for (j, (&i, s)) in ids.iter().zip(&mut samples).enumerate() {
+                let p = &w.matrices[i];
+                let start = Instant::now();
+                let (out, setup) = project(method, j, p);
+                drop(black_box(out));
+                s[method].total_ns[pass] = start.elapsed().as_nanos();
+                s[method].setup_ns[pass] = setup.as_nanos();
+            }
+            totals[method][pass] = sweep.elapsed().as_nanos();
+        }
+    }
+    let named = orders.map(|order| order.map(|i| names[i]).to_vec());
+    let mut times = json!({"rows":rows,"orders":named});
+    for (name, values) in names.into_iter().zip(totals) {
+        times[name] = json!(values);
+    }
+    println!("{times}");
+    for (&i, sample) in ids.iter().zip(samples) {
+        let p = &w.matrices[i];
+        let mut record =
+            json!({"rows":rows,"k":p.width,"n":p.rows,"index":i,"panel_ns":sample[0].total_ns});
+        for (name, values) in names.into_iter().zip(sample).skip(1) {
+            record[name] = json!(values);
+        }
+        println!("{record}");
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -160,8 +261,16 @@ fn run(row_counts: &[usize], reverse: bool, trial: Trial) -> Result<()> {
             header["byte_table_bytes"] = json!(byte::TABLE_BYTES);
             header["reverse"] = json!(reverse);
         }
+        if matches!(trial, Trial::Direct) {
+            header["packed_for"] = json!("byte");
+            header["direct_packed_bytes"] = json!(0);
+        }
         println!("{header}");
         for &rows in row_counts {
+            if matches!(trial, Trial::Direct) {
+                direct_trial(&w, &ids, &matrices, &x, rows)?;
+                continue;
+            }
             let mut samples = vec![];
             for (&i, m) in ids.iter().zip(&matrices) {
                 let p = &w.matrices[i];
@@ -294,4 +403,18 @@ fn exact_signed_inputs_asymmetric_zeros_and_tail() {
     let expected = w.short_linear(&p, &x);
     assert_eq!(m.project(&x, false).0, expected);
     assert_eq!(m.project(&x, true).0, expected);
+    // Force a step of exactly one for each nonzero block. The integer
+    // paths must reproduce panels when no activation precision is lost.
+    for block in x.as_chunks_mut::<32>().0 {
+        if block.iter().any(|&v| v != 0.) {
+            block[0] = 127.;
+            for v in block {
+                *v = v.max(-127.);
+            }
+        }
+    }
+    let expected = w.short_linear(&p, &x);
+    for scaling in [w4a8::Scaling::Block, w4a8::Scaling::Token] {
+        assert_eq!(w4a8::project(&w, &p, &x, scaling).0, expected);
+    }
 }
