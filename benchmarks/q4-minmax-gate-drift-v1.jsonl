@@ -1,0 +1,11 @@
+{"avx2":true,"dimensions":[768,512,256,128],"open_ns":1180873309,"pack_order":["control","paired"],"run":"q4-minmax-gate-drift-v1","threads":4,"tile_bytes":160}
+{"matrices":146,"pack_ns":31905370,"packed_bytes":102531072}
+{"matrices":146,"pack_ns":33637305,"packed_bytes":102531072}
+{"changed":0,"distance":[0.0,0.0,0.0,0.0],"input":1,"max_abs":0.0,"method":"control","tokens":32}
+{"changed":0,"distance":[0.0,0.0,0.0,0.0],"input":2,"max_abs":0.0,"method":"control","tokens":32}
+{"changed":0,"distance":[0.0,0.0,0.0,0.0],"input":3,"max_abs":0.0,"method":"control","tokens":32}
+{"changed":0,"distance":[0.0,0.0,0.0,0.0],"input":4,"max_abs":0.0,"method":"control","tokens":32}
+{"changed":768,"distance":[0.000038252211780383465,0.00003650975240167822,0.00003149060112135893,0.00002030696677063642],"input":1,"max_abs":0.001029742881655693,"method":"minmax","tokens":32}
+{"changed":768,"distance":[0.000034816611650888846,0.00003261871118965003,0.000030197650842258003,0.000021825188926054507],"input":2,"max_abs":0.0014516273513436317,"method":"minmax","tokens":32}
+{"changed":768,"distance":[0.00003154245243146312,0.000029962230793352544,0.000028151381497241087,0.0000216562009975847],"input":3,"max_abs":0.0011018679942935705,"method":"minmax","tokens":32}
+{"changed":768,"distance":[0.000030439341102529507,0.00003035437996292167,0.000027151605403137064,0.0000180753333809104],"input":4,"max_abs":0.0009631738066673279,"method":"minmax","tokens":32}
