@@ -133,7 +133,119 @@ fn recompute_median_after_scaling_each_call() {
     assert!(required(&calls, 59.).is_none());
 }
 
+fn selective() -> Result<()> {
+    let requests = include_str!("../benchmarks/q4-selective-requests-v1.jsonl")
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<Vec<Value>, _>>()?;
+    let mut reference = Vec::new();
+    for reverse in [false, true] {
+        let row = requests
+            .iter()
+            .find(|r| {
+                r["method"] == "onnx"
+                    && r["reverse"] == reverse
+                    && r["batch"] == 4
+                    && r["tokens"] == 32
+                    && r["threads"] == 4
+            })
+            .context("Missing ONNX batch")?;
+        let samples: [u64; 5] = serde_json::from_value(row["samples_ns"].clone())?;
+        reference.extend(samples);
+    }
+    let target = reference.iter().sum::<u64>() as f64 / reference.len() as f64 / 1e6 / 1.25;
+    println!("32 tokens x 4, budget {target:.3} ms");
+
+    #[derive(Deserialize)]
+    struct Measured {
+        method: String,
+        #[serde(flatten)]
+        call: Call,
+    }
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/benchmarks/q4-selective-profile-v1.jsonl"
+    );
+    let samples = std::fs::read_to_string(path)?
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<Vec<Measured>, _>>()?;
+    ensure!(samples.len() == 48);
+    for method in ["columns", "selective"] {
+        let (off, on): (Vec<_>, Vec<_>) = samples
+            .iter()
+            .filter(|s| s.method == method)
+            .map(|s| &s.call)
+            .partition(|c| c.projection_ns.is_empty());
+        for group in [&off, &on] {
+            ensure!(
+                group.len() == 12
+                    && group
+                        .iter()
+                        .all(|c| c.threads == 4 && c.tokens == 32 && c.batch == 4)
+            );
+            for block in 1..=4 {
+                ensure!(group.iter().filter(|c| c.block == block).count() == 3);
+            }
+        }
+        ensure!(off.iter().all(|c| c.gaps_ns.is_none()));
+        ensure!(on.iter().all(|c| {
+            c.projection_ns.len() == 146
+                && c.gaps_ns.is_some()
+                && c.projection_ns
+                    .iter()
+                    .chain(c.gaps_ns.iter().flatten())
+                    .sum::<u64>()
+                    <= c.total_ns
+        }));
+        let delta = time(&on, 1.) / time(&off, 1.) - 1.;
+        println!(
+            "{method} off {:.3} ms, on {:.3} ms, change {:+.2}%",
+            time(&off, 1.),
+            time(&on, 1.),
+            100. * delta
+        );
+        ensure!(delta.abs() < 0.05, "Investigate profiler overhead");
+        for block in 0..=4 {
+            let part: Vec<_> = on
+                .iter()
+                .copied()
+                .filter(|c| block == 0 || c.block == block)
+                .collect();
+            let mean = |i: usize| {
+                part.iter().map(|c| c.gaps_ns.unwrap()[i]).sum::<u64>() as f64
+                    / part.len() as f64
+                    / 1e6
+            };
+            let halved = part
+                .iter()
+                .map(|c| c.scenario(false, true))
+                .collect::<Result<Vec<_>>>()?;
+            let half = halved.iter().collect::<Vec<_>>();
+            let total = time(&part, 1.);
+            let label = if block == 0 {
+                "all".to_owned()
+            } else {
+                format!("block {block}")
+            };
+            println!(
+                "  {label} projections {:.3} ms, gates {:.3} ms, attention {:.3} ms, without attention {:.3} ms, required {:.3}x alone or {:.3}x with attention halved",
+                total - time(&part, 0.),
+                mean(2) + mean(4),
+                mean(0),
+                total - mean(0),
+                required(&part, target).context("Insufficient budget")?,
+                required(&half, target).context("Insufficient budget")?
+            );
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("--selective") {
+        return selective();
+    }
     let reference = include_str!("../benchmarks/cpu-compare-v2.jsonl")
         .lines()
         .map(serde_json::from_str)

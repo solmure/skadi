@@ -32,7 +32,7 @@ The two W4A8 layouts returned identical 768-value vectors on the five text input
 
 In the [fixture checks](../benchmarks/q4-columns-inputs-v1.jsonl), the 16-token code and 32-token text inputs gave the same vectors alone and in both batch orders. The mixed request preserved 820 tokens including 266 image, 480 video and 49 audio rows. Its cosine against native Q4 was 0.999973. The vision and audio encoders kept their existing Q4 paths. We measured no media speed here.
 
-Grouping columns preserved the [direct W4A8 arithmetic](q4-w4a8.md). Changing activations from FP32 to INT8 still affects the vectors. Next check [retrieval rankings](q4-research.md#next-experiment) using the same Q4 reference.
+Grouping columns preserved the [direct W4A8 arithmetic](q4-w4a8.md). Changing activations from FP32 to INT8 still affects the vectors. In the [English retrieval pilot](q4-retrieval.md), some lower ranks changed while the first result and Recall@10 matched ONNX Q4 throughout.
 
 ## How much time did the layout save?
 

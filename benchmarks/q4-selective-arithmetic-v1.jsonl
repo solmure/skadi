@@ -1,0 +1,3 @@
+{"matrices":146,"pack_ns":29820217,"packed_bytes":102531072}
+{"avx2_fma":true,"batch":1,"blocks_equal":true,"embeddings_equal":true,"ff":{"fallback":8,"lanes":786432,"overlap":2,"peaks":24578,"rounding":362},"ple":{"fallback":247,"lanes":196608,"overlap":114,"peaks":6144,"rounding":48},"threads":4,"tokens":16}
+{"avx2_fma":true,"batch":4,"blocks_equal":true,"embeddings_equal":true,"ff":{"fallback":46,"lanes":6291456,"overlap":17,"peaks":196616,"rounding":2745},"ple":{"fallback":2282,"lanes":1572864,"overlap":1037,"peaks":49153,"rounding":368},"threads":4,"tokens":32}

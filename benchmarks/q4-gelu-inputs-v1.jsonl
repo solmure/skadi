@@ -1,0 +1,3 @@
+{"matrices":146,"pack_ns":21712624,"packed_bytes":102531072}
+{"matrices":146,"pack_ns":21348328,"packed_bytes":102531072}
+{"method":"gelu","mixed_vs_columns":[{"cosine":0.9999714127587528,"counts":[820,266,480,49],"max_abs":0.0009968332014977932}],"mixed_vs_native":[{"cosine":0.9999715654028473,"counts":[820,266,480,49],"max_abs":0.0009733019396662712}],"threads":4,"unequal_vs_columns":[{"cosine":0.9999271905375449,"counts":[16,0,0,0],"max_abs":0.0013992004096508026},{"cosine":0.9999476223152752,"counts":[32,0,0,0],"max_abs":0.001419857144355774}],"unequal_vs_native":[{"cosine":0.9999244665584964,"counts":[16,0,0,0],"max_abs":0.0012681595981121063},{"cosine":0.9999500297530801,"counts":[32,0,0,0],"max_abs":0.0015226751565933228}]}
