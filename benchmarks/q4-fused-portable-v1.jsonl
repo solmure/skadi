@@ -1,0 +1,4 @@
+{"avx2":true,"dimensions":[768,512,256,128],"open_ns":1199448865,"pack_order":["control","paired"],"run":"q4-fused-portable-v1","threads":4,"tile_bytes":160}
+{"matrices":146,"pack_ns":28294116,"packed_bytes":102531072}
+{"matrices":146,"pack_ns":33243762,"packed_bytes":102531072}
+{"batch":4,"blocks_checked":196608,"exact":true,"output_bits_checked":3072,"tokens":32}
