@@ -1,0 +1,4 @@
+{"matrices":146,"pack_ns":17116386,"packed_bytes":102531072}
+{"method":"selective","mixed_vs_native":[{"cosine":0.9999731452089089,"counts":[820,266,480,49],"max_abs":0.0012009739875793457}],"threads":4,"unequal_vs_native":[{"cosine":0.9999380408411095,"counts":[16,0,0,0],"max_abs":0.0012587569653987885},{"cosine":0.9999532124050524,"counts":[32,0,0,0],"max_abs":0.0012622624635696411}]}
+{"matrices":146,"pack_ns":16647328,"packed_bytes":102531072}
+{"method":"rotary","mixed_vs_native":[{"cosine":0.9999731452089089,"counts":[820,266,480,49],"max_abs":0.0012009739875793457}],"threads":4,"unequal_vs_native":[{"cosine":0.9999380408411095,"counts":[16,0,0,0],"max_abs":0.0012587569653987885},{"cosine":0.9999532124050524,"counts":[32,0,0,0],"max_abs":0.0012622624635696411}]}

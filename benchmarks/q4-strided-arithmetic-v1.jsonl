@@ -1,0 +1,16 @@
+{"bits_equal":true,"head_width":256,"sliding":true,"tokens":1,"values":1024}
+{"bits_equal":true,"head_width":256,"sliding":true,"tokens":16,"values":16384}
+{"bits_equal":true,"head_width":256,"sliding":true,"tokens":32,"values":32768}
+{"bits_equal":true,"head_width":256,"sliding":true,"tokens":129,"values":132096}
+{"bits_equal":true,"head_width":256,"sliding":true,"tokens":511,"values":523264}
+{"bits_equal":true,"head_width":256,"sliding":true,"tokens":512,"values":524288}
+{"bits_equal":true,"head_width":256,"sliding":true,"tokens":513,"values":525312}
+{"bits_equal":true,"head_width":256,"sliding":true,"tokens":514,"values":526336}
+{"bits_equal":true,"head_width":512,"sliding":false,"tokens":1,"values":2048}
+{"bits_equal":true,"head_width":512,"sliding":false,"tokens":16,"values":32768}
+{"bits_equal":true,"head_width":512,"sliding":false,"tokens":32,"values":65536}
+{"bits_equal":true,"head_width":512,"sliding":false,"tokens":129,"values":264192}
+{"bits_equal":true,"head_width":512,"sliding":false,"tokens":511,"values":1046528}
+{"bits_equal":true,"head_width":512,"sliding":false,"tokens":512,"values":1048576}
+{"bits_equal":true,"head_width":512,"sliding":false,"tokens":513,"values":1050624}
+{"bits_equal":true,"head_width":512,"sliding":false,"tokens":514,"values":1052672}
