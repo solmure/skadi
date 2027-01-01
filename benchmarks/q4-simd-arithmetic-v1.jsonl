@@ -1,0 +1,8 @@
+{"matrices":146,"pack_ns":28754302,"packed_bytes":102531072}
+{"matrices":146,"pack_ns":30534366,"packed_bytes":102531072}
+{"matrices":146,"pack_ns":16117858,"packed_bytes":102531072}
+{"avx2":true,"batch":1,"blocks_equal":true,"embeddings_equal":true,"threads":4,"tokens":16}
+{"matrices":146,"pack_ns":30714907,"packed_bytes":102531072}
+{"matrices":146,"pack_ns":18755791,"packed_bytes":102531072}
+{"matrices":146,"pack_ns":16374598,"packed_bytes":102531072}
+{"avx2":true,"batch":4,"blocks_equal":true,"embeddings_equal":true,"threads":4,"tokens":32}
