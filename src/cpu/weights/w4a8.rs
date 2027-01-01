@@ -5,9 +5,19 @@ use std::time::{Duration, Instant};
 #[cfg(target_arch = "x86_64")]
 mod avx2;
 mod columns;
+mod conversion;
 pub(super) use columns::Columns;
+#[cfg(feature = "onnx")]
+pub(super) use columns::Paired;
+#[cfg(feature = "retrieval")]
+pub(in crate::cpu) use columns::trace;
+#[cfg(all(feature = "retrieval", target_arch = "x86_64"))]
+pub(in crate::cpu) use conversion::store as store_packed;
 
 const ROWS: usize = 4;
+
+#[cfg(feature = "onnx")]
+pub(super) const TILE_BYTES: usize = size_of::<Tile>();
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Scaling {
@@ -55,6 +65,69 @@ fn convert(x: &[f32], width: usize, scaling: Scaling) -> Vec<Tile> {
             }
         });
     tiles
+}
+
+// Diagnostic only. Apply W4A8 rounding while keeping the FP32 panel multiply.
+#[cfg(feature = "retrieval")]
+pub(super) fn rounded_input(x: &[f32], width: usize) -> Vec<f32> {
+    let tiles = convert(x, width, Scaling::Block);
+    let mut out = vec![0.; x.len()];
+    for (i, row) in out.chunks_exact_mut(width).enumerate() {
+        let r = i % ROWS;
+        for (j, block) in row.as_chunks_mut::<32>().0.iter_mut().enumerate() {
+            let t = &tiles[i / ROWS * (width / 32) + j];
+            *block = t.values[r].map(|v| f32::from(v) * t.steps[r]);
+        }
+    }
+    out
+}
+
+#[cfg(feature = "retrieval")]
+#[test]
+fn restore_block_order_and_partial_tiles() {
+    let mut x = vec![0.; 5 * 64];
+    for (i, block) in x.as_chunks_mut::<32>().0.iter_mut().enumerate() {
+        block[0] = 127. * i as f32;
+        block[31] = -1.75 * i as f32;
+    }
+    let rounded = rounded_input(&x, 64);
+    for (i, block) in rounded.as_chunks::<32>().0.iter().enumerate() {
+        assert_eq!(block[0], 127. * i as f32);
+        assert_eq!(block[31], -2. * i as f32);
+        assert_eq!(block[1..31], [0.; 30]);
+    }
+}
+
+#[cfg(feature = "onnx")]
+pub(in crate::cpu) fn verify_gate_blocks(a: &[f32], b: &[f32]) {
+    assert_eq!(a.len(), b.len());
+    let left = convert(a, a.len(), Scaling::Block);
+    let right = convert(b, b.len(), Scaling::Block);
+    for (x, y) in left.iter().zip(&right) {
+        assert_eq!(x.steps, y.steps, "Changed block scale");
+        assert_eq!(x.values, y.values, "Changed activation integers");
+        assert_eq!(x.sums, y.sums, "Changed zero-point correction");
+    }
+}
+
+#[cfg(feature = "onnx")]
+pub(in crate::cpu) fn quantization_changes(a: &[f32], b: &[f32], width: usize) -> (usize, usize) {
+    assert_eq!(a.len(), b.len());
+    let mut values = 0;
+    let mut scales = 0;
+    let left = convert(a, width, Scaling::Block);
+    let right = convert(b, width, Scaling::Block);
+    for (x, y) in left.iter().zip(&right) {
+        scales += x.steps.iter().zip(&y.steps).filter(|(p, q)| p != q).count();
+        values += x
+            .values
+            .as_flattened()
+            .iter()
+            .zip(y.values.as_flattened())
+            .filter(|(p, q)| p != q)
+            .count();
+    }
+    (values, scales)
 }
 
 // Subtract the zero point per weight here. The vector path instead

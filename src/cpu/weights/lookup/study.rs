@@ -2,6 +2,8 @@ use super::*;
 use serde_json::json;
 use std::{env, hint::black_box};
 
+mod reuse;
+
 #[derive(Default, serde::Serialize)]
 struct Drift {
     relative_l2: f64,
@@ -132,6 +134,8 @@ enum Trial {
     Byte,
     Direct,
     Columns,
+    Reuse,
+    Wide,
 }
 
 #[derive(Default, serde::Serialize)]
@@ -304,7 +308,7 @@ fn run(row_counts: &[usize], reverse: bool, trial: Trial) -> Result<()> {
     let avx2 = byte::vector_available();
     pool.install(|| -> Result<()> {
         let start = Instant::now();
-        if matches!(trial, Trial::Columns) {
+        if matches!(trial, Trial::Columns | Trial::Reuse | Trial::Wide) {
             let matrices: Vec<_> = ids
                 .iter()
                 .map(|&i| w4a8::Columns::pack(&w, &w.matrices[i]))
@@ -316,6 +320,9 @@ fn run(row_counts: &[usize], reverse: bool, trial: Trial) -> Result<()> {
                 json!({"grade":"q4","threads":threads,"avx2":avx2,"reverse":reverse,
                 "open_ms":open_ms,"pack_ms":pack_ms,"packed_bytes":bytes,"packed_for":"columns"})
             );
+            if matches!(trial, Trial::Reuse | Trial::Wide) {
+                return reuse::compare(&w, &ids, &matrices, &x, row_counts, trial);
+            }
             for &rows in row_counts {
                 column_trial(&w, &ids, &matrices, &x, rows)?;
             }
@@ -461,7 +468,11 @@ fn exact_signed_inputs_asymmetric_zeros_and_tail() {
     let w = Weights {
         #[cfg(feature = "onnx")]
         experiment: None,
+        #[cfg(feature = "onnx")]
+        gates: None,
         profile: None,
+        cache_rotations: false,
+        strided_attention: false,
         data,
         bits: 4,
         floats: HashMap::from([("s".into(), scales)]),

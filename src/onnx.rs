@@ -164,6 +164,18 @@ pub struct TextEngine {
 
 #[cfg(feature = "cpu")]
 impl TextEngine {
+    #[cfg(all(test, feature = "retrieval"))]
+    pub(crate) fn pilot_item(
+        &mut self,
+        dir: &Path,
+        request: &Request,
+    ) -> Result<(Vec<i64>, Vec<f32>)> {
+        let input = self.processor.prepare(dir, request)?;
+        ensure!(input.ids.len() <= 2048, "ONNX pilot limit exceeded");
+        let vector = embed(&mut self.backbone, &[&input])?.remove(0);
+        Ok((input.ids, vector))
+    }
+
     pub fn open(root: &Path, grade: &str, threads: usize) -> Result<Self> {
         Self::open_in(&environment()?, root, grade, threads)
     }

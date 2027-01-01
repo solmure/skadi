@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 mod byte;
 #[cfg(feature = "onnx")]
 mod requests;
+#[cfg(feature = "retrieval")]
+pub(super) mod rounding;
 mod study;
 
 const LANES: usize = 8;
@@ -71,9 +73,17 @@ pub(super) struct Matrix {
 
 #[cfg(feature = "onnx")]
 pub(super) enum Experiment {
+    #[cfg(feature = "retrieval")]
+    RoundedPanel,
+    #[cfg(feature = "retrieval")]
+    Rounding(Box<rounding::Probe>),
     Byte(Vec<Matrix>),
     Direct(w4a8::Scaling),
     Columns(Vec<w4a8::Columns>),
+    VectorInput(Vec<w4a8::Columns>, bool),
+    Paired(Vec<w4a8::Paired>, Option<Vec<w4a8::Columns>>),
+    #[cfg(feature = "retrieval")]
+    MinMax(Vec<w4a8::Paired>, bool),
 }
 
 #[cfg(feature = "onnx")]
@@ -89,9 +99,56 @@ pub(super) fn pack_all<T: Send>(
 impl Experiment {
     pub(super) fn project(&self, w: &Weights, index: usize, x: &[f32]) -> Vec<f32> {
         match self {
+            #[cfg(feature = "retrieval")]
+            Self::Rounding(probe) => probe.project(w, index, x),
+            #[cfg(feature = "retrieval")]
+            Self::RoundedPanel => {
+                let p = &w.matrices[index];
+                assert!((1..=PANEL_ROWS).contains(&(x.len() / p.width)));
+                w.short_linear(p, &w4a8::rounded_input(x, p.width))
+            }
             Self::Byte(matrices) => byte::project(&matrices[index], x).0,
             Self::Direct(scaling) => w4a8::project(w, &w.matrices[index], x, *scaling).0,
-            Self::Columns(matrices) => matrices[index].project(x).0,
+            #[cfg(feature = "retrieval")]
+            Self::MinMax(matrices, audit) => {
+                let (output, setup) = match &w.gates {
+                    Some(crate::cpu::backbone::gates::Mode::Fused { simd, audit })
+                        if index % 6 == 4 =>
+                    {
+                        matrices[index].fused_down(x, *simd, *audit)
+                    }
+                    _ => matrices[index].minmax(x, *audit),
+                };
+                if let Some(log) = w.profile.as_ref().and_then(|p| p.conversion.as_ref()) {
+                    log.lock().unwrap().push((index, setup));
+                }
+                output
+            }
+            Self::Paired(matrices, audit) => {
+                let (output, setup) = matrices[index].project(x, audit.as_ref().map(|a| &a[index]));
+                if let Some(log) = w.profile.as_ref().and_then(|p| p.conversion.as_ref()) {
+                    log.lock().unwrap().push((index, setup));
+                }
+                output
+            }
+            Self::Columns(matrices) | Self::VectorInput(matrices, _) => {
+                #[cfg(feature = "retrieval")]
+                if let Some(crate::cpu::backbone::gates::Mode::Trace(trace)) = &w.gates
+                    && index > 0
+                    && matches!(index % 6, 0 | 4)
+                {
+                    return trace.project(&matrices[index], index, x);
+                }
+                let (output, setup) = if let Self::VectorInput(_, audit) = self {
+                    matrices[index].project_vector_input(x, *audit)
+                } else {
+                    matrices[index].project(x)
+                };
+                if let Some(log) = w.profile.as_ref().and_then(|p| p.conversion.as_ref()) {
+                    log.lock().unwrap().push((index, setup));
+                }
+                output
+            }
         }
     }
 }

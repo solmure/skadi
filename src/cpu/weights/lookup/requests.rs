@@ -1,10 +1,112 @@
-//! Small Q4 request diagnostics. Load just one engine at a time.
+//! Small Q4 request diagnostics. Only the alternating trial keeps two engines open.
 use super::*;
+use crate::cpu::backbone::gates::{Mode, vector};
 use crate::{Embedding, Engine, Part, Request, fixtures, onnx::TextEngine};
 use serde_json::json;
 use std::{env, path::PathBuf};
 
-fn settings() -> Result<(PathBuf, usize)> {
+mod correction;
+mod paired;
+#[cfg(feature = "retrieval")]
+mod trace;
+
+#[cfg(feature = "retrieval")]
+impl Engine {
+    pub(crate) fn set_pilot_method(&mut self, method: &str) -> Result<()> {
+        configure(self, method)
+    }
+
+    pub(crate) fn grouped_pilot(root: &Path, threads: usize, vector_gelu: bool) -> Result<Self> {
+        let mut engine = Self::open(root, "q4", threads)?;
+        configure(&mut engine, if vector_gelu { "gelu" } else { "columns" })?;
+        Ok(engine)
+    }
+
+    pub(crate) fn simd_pilot(root: &Path, threads: usize) -> Result<Self> {
+        let mut engine = Self::open(root, "q4", threads)?;
+        configure(&mut engine, "simd")?;
+        Ok(engine)
+    }
+
+    pub(crate) fn checked_strided_item(
+        &mut self,
+        dir: &Path,
+        request: &Request,
+    ) -> Result<(Vec<i64>, Vec<f32>)> {
+        let w = &self.model.backbone;
+        ensure!(
+            matches!(w.experiment, Some(Experiment::VectorInput(_, false))) && !w.strided_attention
+        );
+        let control = self.pilot_item(dir, request)?;
+        self.model.backbone.strided_attention = true;
+        let candidate = self.pilot_item(dir, request);
+        self.model.backbone.strided_attention = false;
+        Self::verify_pilot_item(control, candidate?)
+    }
+
+    pub(crate) fn checked_pilot_item(
+        &mut self,
+        dir: &Path,
+        request: &Request,
+        check_conversion: bool,
+    ) -> Result<(Vec<i64>, Vec<f32>)> {
+        // Change only one operation and reuse the same packed weights for both calls.
+        self.model.backbone.gates = check_conversion.then_some(Mode::Selective(None));
+        let control = self.pilot_item(dir, request)?;
+        let candidate = if check_conversion {
+            let Some(Experiment::Columns(packed)) = self.model.backbone.experiment.take() else {
+                anyhow::bail!("Expected the grouped control");
+            };
+            self.model.backbone.experiment = Some(Experiment::VectorInput(packed, false));
+            let result = self.pilot_item(dir, request);
+            let Some(Experiment::VectorInput(packed, false)) =
+                self.model.backbone.experiment.take()
+            else {
+                anyhow::bail!("Expected vector conversion");
+            };
+            self.model.backbone.experiment = Some(Experiment::Columns(packed));
+            result
+        } else {
+            self.model.backbone.gates = Some(Mode::Selective(None));
+            self.pilot_item(dir, request)
+        };
+        Self::verify_pilot_item(control, candidate?)
+    }
+
+    fn verify_pilot_item(
+        (ids, control): (Vec<i64>, Vec<f32>),
+        (tokens, output): (Vec<i64>, Vec<f32>),
+    ) -> Result<(Vec<i64>, Vec<f32>)> {
+        ensure!(
+            ids == tokens
+                && control.len() == output.len()
+                && output
+                    .iter()
+                    .zip(&control)
+                    .all(|(a, b)| a.to_bits() == b.to_bits()),
+            "The pilot candidate changed the input or embedding"
+        );
+        Ok((tokens, output))
+    }
+
+    pub(crate) fn pilot_item(
+        &mut self,
+        dir: &Path,
+        request: &Request,
+    ) -> Result<(Vec<i64>, Vec<f32>)> {
+        use crate::inputs::Prepare;
+        let model = &mut self.model;
+        self.pool.install(|| {
+            let input = model.prepare(dir, request)?;
+            ensure!(input.ids.len() <= 2048, "Grouped pilot limit exceeded");
+            let vector =
+                crate::cpu::forward(&model.backbone, std::slice::from_ref(&input), 768)?.remove(0);
+            Ok((input.ids, vector.values))
+        })
+    }
+}
+
+pub(super) fn settings() -> Result<(PathBuf, usize)> {
     ensure!(!cfg!(debug_assertions), "Use a release build");
     let root = env::var_os("EG2_MODEL_DIR").context("Set EG2_MODEL_DIR")?;
     let threads = env::var("EG2_THREADS")
@@ -17,10 +119,24 @@ fn settings() -> Result<(PathBuf, usize)> {
 fn configure(engine: &mut Engine, method: &str) -> Result<()> {
     let w = &mut engine.model.backbone;
     ensure!(w.bits == 4 && w.matrices.len() == 146);
+    w.cache_rotations = method == "rotary";
+    w.strided_attention = method == "strided";
+    let method = if w.strided_attention { "simd" } else { method };
+    w.gates = match method {
+        "gelu" => Some(Mode::Vector),
+        "selective" | "rotary" | "simd" | "audit" => Some(Mode::Selective(None)),
+        _ => None,
+    };
     w.experiment = match method {
         "panel" => None,
+        #[cfg(feature = "retrieval")]
+        "rounded_panel" => Some(Experiment::RoundedPanel),
         "block" => Some(Experiment::Direct(w4a8::Scaling::Block)),
-        "columns" => Some(Experiment::Columns(pack(
+        "simd" | "audit" => Some(Experiment::VectorInput(
+            pack(&engine.pool, w, w4a8::Columns::pack, w4a8::Columns::bytes),
+            method == "audit",
+        )),
+        "columns" | "gelu" | "selective" | "rotary" => Some(Experiment::Columns(pack(
             &engine.pool,
             w,
             w4a8::Columns::pack,
@@ -80,6 +196,166 @@ fn compare(reference: &[Embedding], output: &[Embedding]) -> Result<serde_json::
         scores.push(json!({"counts":counts(b),"cosine":cosine,"max_abs":max_abs}));
     }
     Ok(json!(scores))
+}
+
+#[test]
+#[ignore = "requires pinned Q4 backbone and release build"]
+fn q4_selective_arithmetic() -> Result<()> {
+    let (root, threads) = settings()?;
+    let mut engine = Engine::open(&root, "q4", threads)?;
+    let dir = tempfile::tempdir()?;
+    let inputs = short_text::inputs(&root)?;
+    configure(&mut engine, "columns")?;
+    for (group, size) in [(0, 1), (1, 4)] {
+        let tokens = short_text::LENGTHS[group];
+        let prompts = inputs[group][..size]
+            .iter()
+            .map(|s| Request {
+                parts: vec![Part::Text(s.clone())],
+                total_tokens: None,
+            })
+            .collect::<Vec<_>>();
+        let batch = prompts.iter().collect::<Vec<_>>();
+        engine.model.backbone.gates = None;
+        let original = engine.embed_batch(dir.path(), &batch, 768)?;
+        ensure!(original.len() == size && original.iter().all(|v| v.tokens == tokens));
+        engine.model.backbone.gates = Some(Mode::Selective(Some(Default::default())));
+        let checked = engine.embed_batch(dir.path(), &batch, 768)?;
+        let Some(Mode::Selective(Some([ff, ple]))) = engine.model.backbone.gates.take() else {
+            unreachable!()
+        };
+        let ff = ff.into_inner().unwrap();
+        let ple = ple.into_inner().unwrap();
+        ensure!(ff.lanes() == size * tokens * 24 * 2048 && ple.lanes() == size * tokens * 24 * 512);
+        engine.model.backbone.gates = Some(Mode::Selective(None));
+        let unchecked = engine.embed_batch(dir.path(), &batch, 768)?;
+        for result in [&checked, &unchecked] {
+            compare(&original, result)?;
+            for (a, b) in original.iter().zip(result) {
+                ensure!(
+                    a.values
+                        .iter()
+                        .zip(&b.values)
+                        .all(|(x, y)| x.to_bits() == y.to_bits()),
+                    "Embedding changed"
+                );
+            }
+        }
+        println!(
+            "{}",
+            json!({"threads":threads,"tokens":tokens,"batch":size,"ff":ff,"ple":ple,
+            "avx2_fma":vector::available(),"blocks_equal":true,"embeddings_equal":true})
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires pinned Q4, release build and ONNX Runtime"]
+fn q4_selective_requests() -> Result<()> {
+    requests(["onnx", "columns", "gelu", "selective"])
+}
+
+#[test]
+#[ignore = "requires pinned Q4, release build and ONNX Runtime"]
+fn q4_rotary_requests() -> Result<()> {
+    requests(["onnx", "selective", "rotary"])
+}
+
+#[test]
+#[ignore = "requires pinned Q4 backbone and release build"]
+fn q4_simd_arithmetic() -> Result<()> {
+    let (root, threads) = settings()?;
+    let mut engine = Engine::open(&root, "q4", threads)?;
+    let dir = tempfile::tempdir()?;
+    let texts = short_text::inputs(&root)?;
+    for (group, size) in [(0, 1), (1, 4)] {
+        let items = texts[group][..size]
+            .iter()
+            .map(|s| Request {
+                parts: vec![Part::Text(s.clone())],
+                total_tokens: None,
+            })
+            .collect::<Vec<_>>();
+        let batch = items.iter().collect::<Vec<_>>();
+        let mut reference = None;
+        for method in ["selective", "audit", "simd"] {
+            configure(&mut engine, method)?;
+            let output = engine.embed_batch(dir.path(), &batch, 768)?;
+            ensure!(
+                output.len() == size
+                    && output
+                        .iter()
+                        .all(|v| v.tokens == short_text::LENGTHS[group])
+            );
+            let vectors = output.iter().map(bits).collect::<Vec<_>>();
+            ensure!(*reference.get_or_insert_with(|| vectors.clone()) == vectors);
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        let avx2 = false;
+        #[cfg(target_arch = "x86_64")]
+        let avx2 = std::is_x86_feature_detected!("avx2");
+        println!(
+            "{}",
+            json!({"batch":size,"tokens":short_text::LENGTHS[group],"threads":threads,"avx2":avx2,"blocks_equal":true,"embeddings_equal":true})
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires pinned Q4, release build and ONNX Runtime"]
+fn q4_simd_requests() -> Result<()> {
+    requests(["onnx", "selective", "simd"])
+}
+
+#[test]
+#[ignore = "requires the pinned Q4 export and ONNX Runtime"]
+fn q4_strided_requests() -> Result<()> {
+    requests(["onnx", "simd", "strided"])
+}
+
+fn bits(v: &Embedding) -> Vec<u32> {
+    v.values.iter().map(|x| x.to_bits()).collect()
+}
+
+#[test]
+#[ignore = "requires pinned Q4 backbone and release build"]
+fn q4_gelu_arithmetic() -> Result<()> {
+    let (root, threads) = settings()?;
+    let mut engine = Engine::open(&root, "q4", threads)?;
+    let dir = tempfile::tempdir()?;
+    let prompts = short_text::inputs(&root)?[1][..4]
+        .iter()
+        .map(|s| Request {
+            parts: vec![Part::Text(s.clone())],
+            total_tokens: None,
+        })
+        .collect::<Vec<_>>();
+    let batch = prompts.iter().collect::<Vec<_>>();
+    configure(&mut engine, "columns")?;
+    engine.model.backbone.gates = Some(Mode::Audit(Default::default()));
+    let control = engine.embed_batch(dir.path(), &batch, 768)?;
+    ensure!(control.len() == 4 && control.iter().all(|v| v.tokens == 32));
+    let Some(Mode::Audit(data)) = engine.model.backbone.gates.take() else {
+        unreachable!()
+    };
+    let [ff, ple] = data.into_inner().unwrap();
+    engine.model.backbone.gates = Some(Mode::Vector);
+    let output = engine.embed_batch(dir.path(), &batch, 768)?;
+    println!(
+        "{}",
+        json!({"threads":threads,"avx2_fma":vector::available(),
+        "ff":ff.report(2048,128),"ple":ple.report(512,128),
+        "vs_columns":compare(&control,&output)?})
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires pinned Q4, release build and ONNX Runtime"]
+fn q4_gelu_requests() -> Result<()> {
+    requests(["onnx", "columns", "gelu"])
 }
 
 #[test]
@@ -154,11 +430,18 @@ fn requests<const N: usize>(methods: [&str; N]) -> Result<()> {
                     if i >= 3 {
                         samples.push(ns);
                     }
-                    if methods.contains(&"columns") && matches!(method, "block" | "columns") {
-                        let vectors: Vec<_> = output.iter().map(|v| v.values.clone()).collect();
+                    if methods
+                        .iter()
+                        .any(|m| matches!(*m, "columns" | "rotary" | "simd"))
+                        && matches!(
+                            method,
+                            "block" | "columns" | "selective" | "rotary" | "simd" | "strided"
+                        )
+                    {
+                        let vectors: Vec<_> = output.iter().map(bits).collect();
                         ensure!(
                             *direct[group].get_or_insert_with(|| vectors.clone()) == vectors,
-                            "Column layout changed text embeddings"
+                            "Experiment changed text embeddings"
                         );
                     }
                     if references[group].is_none() {
@@ -198,6 +481,36 @@ fn q4_direct_inputs() -> Result<()> {
 
 #[test]
 #[ignore = "requires pinned Q4 media weights, release build and fixture tools"]
+fn q4_selective_inputs() -> Result<()> {
+    inputs(&["columns", "selective"])
+}
+
+#[test]
+#[ignore = "requires pinned Q4 media weights, release build and fixture tools"]
+fn q4_rotary_inputs() -> Result<()> {
+    inputs(&["selective", "rotary"])
+}
+
+#[test]
+#[ignore = "requires pinned Q4 media weights, release build and fixture tools"]
+fn q4_simd_inputs() -> Result<()> {
+    inputs(&["selective", "simd"])
+}
+
+#[test]
+#[ignore = "requires the pinned Q4 export and FFmpeg"]
+fn q4_strided_inputs() -> Result<()> {
+    inputs(&["simd", "strided"])
+}
+
+#[test]
+#[ignore = "requires pinned Q4 media weights, release build and fixture tools"]
+fn q4_gelu_inputs() -> Result<()> {
+    inputs(&["columns", "gelu"])
+}
+
+#[test]
+#[ignore = "requires pinned Q4 media weights, release build and fixture tools"]
 fn q4_columns_inputs() -> Result<()> {
     inputs(&["block", "columns"])
 }
@@ -221,26 +534,40 @@ fn inputs(methods: &[&str]) -> Result<()> {
     let media = engine.embed_batch(&dir, &mixed, 768)?;
     ensure!(media[0].audio_rows > 0 && media[0].image_rows > 0 && media[0].video_rows > 0);
     let mut direct = None;
+    let mut columns = None;
     for &method in methods {
         configure(&mut engine, method)?;
         let output = engine.embed_batch(&dir, &unequal, 768)?;
         let reversed = engine.embed_batch(&dir, &[unequal[1], unequal[0]], 768)?;
         for ((v, item), other) in output.iter().zip(unequal).zip(reversed.iter().rev()) {
             ensure!(
-                v.values == other.values && v.values == engine.embed(&dir, item, 768)?.values,
+                bits(v) == bits(other) && bits(v) == bits(&engine.embed(&dir, item, 768)?),
                 "Batch changed the vector"
             );
         }
         let all = engine.embed_batch(&dir, &mixed, 768)?;
-        if methods.contains(&"columns") {
-            let vectors: Vec<_> = output
-                .iter()
-                .chain(&all)
-                .map(|v| v.values.clone())
-                .collect();
+        if methods.contains(&"gelu") {
+            if method == "columns" {
+                columns = Some((output, all));
+                continue;
+            }
+            let (text, mixed) = columns.as_ref().context("Run grouped control first")?;
+            println!(
+                "{}",
+                json!({"method":method, "threads":threads,
+                "unequal_vs_columns":compare(text,&output)?, "mixed_vs_columns":compare(mixed,&all)?,
+                "unequal_vs_native":compare(&baseline,&output)?, "mixed_vs_native":compare(&media,&all)?})
+            );
+            continue;
+        }
+        if methods
+            .iter()
+            .any(|m| matches!(*m, "columns" | "rotary" | "simd"))
+        {
+            let vectors: Vec<_> = output.iter().chain(&all).map(bits).collect();
             ensure!(
                 *direct.get_or_insert_with(|| vectors.clone()) == vectors,
-                "Column layout changed unequal or mixed embeddings"
+                "Experiment changed unequal or mixed embeddings"
             );
         }
         println!(

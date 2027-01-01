@@ -18,6 +18,16 @@ mod short_text;
 mod timings;
 #[cfg(test)]
 mod w4a8;
+#[cfg(all(test, feature = "retrieval"))]
+pub(in crate::cpu) use lookup::rounding::asymmetric::{
+    code as minmax_code, encode as encode_minmax, parameters as minmax_parameters,
+};
+#[cfg(all(test, feature = "retrieval", target_arch = "x86_64"))]
+pub(in crate::cpu) use w4a8::store_packed;
+#[cfg(all(test, feature = "retrieval"))]
+pub(super) use w4a8::trace::Trace;
+#[cfg(all(test, feature = "onnx"))]
+pub(super) use w4a8::{quantization_changes, verify_gate_blocks};
 
 // Count all input rows in the group. See docs/cpu-projections.md for the
 // measured crossover between output panels and a fully decoded matrix.
@@ -48,9 +58,15 @@ struct Packed {
 
 pub struct Weights {
     #[cfg(all(test, feature = "onnx"))]
+    pub(super) gates: Option<super::backbone::gates::Mode>,
+    #[cfg(all(test, feature = "onnx"))]
     experiment: Option<lookup::Experiment>,
     #[cfg(test)]
-    profile: Option<profile::Log>,
+    pub(super) profile: Option<profile::Log>,
+    #[cfg(test)]
+    pub(super) cache_rotations: bool,
+    #[cfg(test)]
+    pub(super) strided_attention: bool,
     data: Vec<u8>,
     bits: usize,
     floats: HashMap<String, Vec<f32>>,
@@ -169,8 +185,14 @@ impl Weights {
         Ok(Self {
             #[cfg(all(test, feature = "onnx"))]
             experiment: None,
+            #[cfg(all(test, feature = "onnx"))]
+            gates: None,
             #[cfg(test)]
             profile: None,
+            #[cfg(test)]
+            cache_rotations: false,
+            #[cfg(test)]
+            strided_attention: false,
             data,
             bits,
             floats,
@@ -243,7 +265,7 @@ impl Weights {
         #[cfg(test)]
         if let Some((log, start)) = timer {
             let end = std::time::Instant::now();
-            log.lock().unwrap().push((index, start, end));
+            log.events.lock().unwrap().push((index, start, end));
         }
         output
     }
@@ -352,7 +374,11 @@ fn short_projection_matches_dense_across_panel_and_dispatch_boundaries() {
         let w = Weights {
             #[cfg(feature = "onnx")]
             experiment: None,
+            #[cfg(feature = "onnx")]
+            gates: None,
             profile: None,
+            cache_rotations: false,
+            strided_attention: false,
             bits,
             data: (0..total).map(|i| (i * 31 + i / 7) as u8).collect(),
             floats: HashMap::from([(name.clone(), scales)]),

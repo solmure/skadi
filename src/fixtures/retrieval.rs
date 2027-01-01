@@ -13,6 +13,11 @@ use std::{
 type Labels = BTreeMap<String, f64>;
 type Items = Vec<(String, String)>;
 
+#[cfg(all(test, feature = "cpu"))]
+mod comparison;
+#[cfg(all(test, feature = "cpu"))]
+pub(crate) mod query24;
+
 pub struct Sample {
     queries: Items,
     corpus: Items,
@@ -200,7 +205,7 @@ impl Sample {
             let mut scores = Vec::new();
             for (id, v) in &queries {
                 let query = normalize(v, dim)?;
-                let (r, n) = score(&query, &targets, &self.labels[id]);
+                let (r, n) = score(&rank(&query, &targets), &self.labels[id]);
                 recall += r;
                 ndcg += n;
                 scores.push(json!({"id":id,"recall_at_10":r,"ndcg_at_10":n}));
@@ -212,7 +217,7 @@ impl Sample {
     }
 }
 
-fn normalize(v: &[f32], dim: usize) -> Result<Vec<f64>> {
+pub(crate) fn normalize(v: &[f32], dim: usize) -> Result<Vec<f64>> {
     let prefix = v.get(..dim).context("Short embedding")?;
     let norm = prefix
         .iter()
@@ -223,7 +228,7 @@ fn normalize(v: &[f32], dim: usize) -> Result<Vec<f64>> {
     Ok(prefix.iter().map(|&x| f64::from(x) / norm).collect())
 }
 
-fn score(query: &[f64], targets: &[(&str, Vec<f64>)], labels: &Labels) -> (f64, f64) {
+fn rank<'a>(query: &[f64], targets: &[(&'a str, Vec<f64>)]) -> Vec<(&'a str, f64)> {
     let mut ranking: Vec<_> = targets
         .iter()
         .map(|(id, v)| {
@@ -232,6 +237,10 @@ fn score(query: &[f64], targets: &[(&str, Vec<f64>)], labels: &Labels) -> (f64, 
         })
         .collect();
     ranking.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
+    ranking
+}
+
+fn score(ranking: &[(&str, f64)], labels: &Labels) -> (f64, f64) {
     let mut ideal: Vec<_> = labels.values().copied().collect();
     ideal.sort_unstable_by(|a, b| b.total_cmp(a));
     let gains: Vec<_> = ranking
@@ -287,7 +296,7 @@ mod tests {
         let targets =
             ["z", "i", "h", "g", "f", "e", "d", "c", "b", "2", "10"].map(|id| (id, vec![1.]));
         let labels = Labels::from([("10".to_owned(), 1.), ("z".to_owned(), 2.)]);
-        let (recall, ndcg) = score(&[1.], &targets, &labels);
+        let (recall, ndcg) = score(&rank(&[1.], &targets), &labels);
         assert_eq!(recall, 0.5);
         assert!((ndcg - 1. / (3. + 1. / 3f64.log2())).abs() < 1e-12);
     }
