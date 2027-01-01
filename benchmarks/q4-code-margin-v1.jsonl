@@ -1,0 +1,8 @@
+{"dimensions":256,"method":"onnx","onnx_targets":{"gap":0.00048096030054445293,"target_132":0.7490164898635691,"target_143":0.7494974501641135},"query":28,"threads":4,"tokens":[52,260,139]}
+{"changed_values":754,"method":"panel","onnx_targets":{"gap":0.0004808954322158554,"target_132":0.7490165601316054,"target_143":0.7494974555638213}}
+{"changed_values":768,"method":"rounded_panel","onnx_targets":{"gap":-0.00011414309799984146,"target_132":0.7486934122617533,"target_143":0.7485792691637535}}
+{"changed_values":768,"method":"block","onnx_targets":{"gap":-0.00012597563152805247,"target_132":0.7494479889254627,"target_143":0.7493220132939347}}
+{"changed_values":0,"method":"columns","onnx_targets":{"gap":-0.00012597563152805247,"target_132":0.7494479889254627,"target_143":0.7493220132939347}}
+{"changed_values":0,"method":"selective","onnx_targets":{"gap":-0.00012597563152805247,"target_132":0.7494479889254627,"target_143":0.7493220132939347}}
+{"changed_values":0,"method":"simd","onnx_targets":{"gap":-0.00012597563152805247,"target_132":0.7494479889254627,"target_143":0.7493220132939347}}
+{"changed_values":0,"method":"strided","onnx_query_skadi_targets":{"gap":0.0012446685245112166,"target_132":0.7485006468314145,"target_143":0.7497453153559257},"onnx_targets":{"gap":-0.00012597563152805247,"target_132":0.7494479889254627,"target_143":0.7493220132939347},"skadi_targets":{"gap":0.0006563964897301489,"target_132":0.7489292939330102,"target_143":0.7495856904227404}}

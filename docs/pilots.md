@@ -6,6 +6,10 @@ Each task used 32 queries. We included every relevant target for those queries a
 
 ## Results
 
+We repeated the English Q4 pilot with [Skadi's grouped W4A8 kernel](q4-retrieval.md) on 30 December. That comparison covers both fresh and existing indexes. On 31 December [direct attention reads](q4-strided.md#english-retrieval) preserved all 128 ranking rows.
+
+The [Q4 code comparison](q4-code.md) on 31 December reproduced the reference scores below. With Skadi queries against ONNX targets at 256 dimensions, one target fell out of the top ten. The fresh Skadi index kept all 32 targets in the top ten.
+
 Each cell gives Recall@10 followed by nDCG@10. We used the same grade for queries and targets. These are reference scores. We still need full comparisons against our engine at each grade.
 
 | Task | Grade | Targets | 768 | 512 | 256 | 128 |
