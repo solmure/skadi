@@ -1,6 +1,6 @@
 # Research notes for Q4 and Q8
 
-Reviewed 28 December 2026. We revisited T-MAC and QServe on 29 December. This list uses the 2025 and 2026 conference publication years. It includes a CPU paper from EuroSys alongside the AI and ML systems papers.
+Reviewed 28 December 2026. We revisited T-MAC and QServe on 29 December and checked gate activations on 30 December. This list uses the 2025 and 2026 conference publication years. It includes a CPU paper from EuroSys alongside the AI and ML systems papers.
 
 Most authors tested other models. An embedding request processes the whole input at once. A speedup for generating one token at a time may disappear when we encode a page or a video.
 
@@ -8,7 +8,9 @@ Most authors tested other models. An embedding request processes the whole input
 
 Our [CPU baseline](cpu-projections.md) decodes weights to FP32 before multiplication. Its panel size and cutoff came from local engineering work. The [attention code](../src/cpu/math.rs) uses visible token ranges, an idea shared with the masking papers below. We have no paper reproduction results so far.
 
-Our [projection and gate profiles](q4-profile.md) led to an [FP32 lookup trial](q4-lookup.md) using T-MAC's mirror symmetry. FP32 lookup lost to panels at both row counts. [Signed byte tables](q4-byte.md) helped single queries. [Direct W4A8 multiplication](q4-w4a8.md) helped more, but batch results varied. [Grouping output columns](q4-columns.md) preserved the direct W4A8 results and cut projection time in the real batch. Next check [retrieval against ONNX Q4](q4-research.md#next-experiment).
+Our [projection and gate profiles](q4-profile.md) led to an [FP32 lookup trial](q4-lookup.md) using T-MAC's mirror symmetry. FP32 lookup lost to panels at both row counts. [Signed byte tables](q4-byte.md) helped single queries. [Direct W4A8 multiplication](q4-w4a8.md) helped more, but batch results varied. [Grouping output columns](q4-columns.md) preserved the direct W4A8 results and cut projection time in the real batch. The [English pilot](q4-retrieval.md) found no drop in either retrieval metric against ONNX Q4. Broader quality checks remain open.
+
+The [Q4 code check](q4-code.md) found a retrieval loss on an existing ONNX index at 256 dimensions. A control that kept the panel multiply and only rounded activations to INT8 reversed the order of the two competing results. The later layout, GELU, SIMD and attention changes kept that query embedding unchanged. On [independent development inputs](q4-rounding.md), keeping any one projection group unrounded fell short of the 25% target in at least one case.
 
 ## What to try first
 
@@ -23,17 +25,29 @@ W4A8 means four bits per weight and eight bits per activation. Q4 alone tells us
 
 ## What to test alongside multiplication
 
-The [Q4 timing replay](q4-research.md#what-the-replay-suggests) puts gate work first among the other stages. Pair each idea with the current Rust implementation. Measure the change alone before testing combinations and keep the original input order and output dimensions.
+The [Q4 timing replay](q4-research.md#what-the-replay-suggests) pointed us to the gates first. After selective correction, [attention costs more than both gates](q4-selective.md#where-the-time-went). Pair each idea with the current Rust implementation. Measure the change alone before testing combinations and keep the original input order and output dimensions.
 
 | Area | What Skadi does today | Experiment and reason to stop |
 | --- | --- | --- |
-| Gates | The [backbone](../src/cpu/backbone.rs) already multiplies GELU results by the other gate input in one loop. The feed-forward path then compacts the rows. | Time GELU, multiplication and compaction separately. Try writing directly to compact output. Test [fused INT8 conversion](q4-research.md#separate-integer-experiment) later. Drop extra packing if it cancels the saving. |
-| Attention | RoPE runs in place. [Attention](../src/cpu/math.rs) tiles queries and materializes scores over the visible keys for each tile. | Test streaming key tiles with online softmax. Measure peak scratch space, runtime and output error on both sides of the 512-token window. Keep the current path where extra passes cost more. |
+| Gates | The [vector GELU trial](q4-gelu.md) saved 28.61 ms per batch. The [trace](q4-gate-trace.md) showed that rounding and scales both mattered for one rank change. | Our [selective correction](q4-selective.md) preserved the grouped pilot results while saving 27.97 ms per batch. Check the error allowance across more inputs before trying fused INT8 conversion. |
+| Attention | [Reusing rotary positions](q4-attention.md) gave inconsistent results. [Reading projected rows directly](q4-strided.md) saved about 12 ms in splitting and attention on four short queries. | Both short cases passed [paired timing against ONNX Q4](q4-paired.md). For longer inputs test streaming key tiles with online softmax. Measure peak scratch space, runtime and output error on both sides of the 512-token window. |
+| Activation conversion | [AVX2 conversion](q4-conversion.md) preserved every checked block and reduced this part of the batch from 34.04 to 5.18 ms. | All 192 [English pilot embeddings](q4-conversion.md#english-retrieval) matched the selective control. Check broader tasks before promotion. |
+| Grouped multiply | [Reusing weights across more rows](q4-reuse.md) missed the 5% cutoff in one order. | [Sharing inputs across sixteen columns](q4-wide.md) halved input broadcasts but doubled weight loads. Both orders were slower. Keep the four-row, eight-column kernel. |
 | Unequal batches | Projections already share a flat token buffer. Each sequence has its own attention and positions. | Sorting cannot remove padding we already avoid. Test whether grouping by length improves worker balance enough to cover sorting and waiting. Reject it if p95 regresses beyond the benchmark limit. |
 | Loading and memory | The [Rust API](../src/cpu.rs) works in process and loads each media encoder on first use. | Measure first use separately from warm reuse. Try reusable scratch buffers where allocations are costly. Compare memory mapping with verified reads only if startup or resident memory is a problem. Include verification and page faults. |
 | Scheduling | Each engine owns a Rayon pool. | Measure wakeup time before changing worker policy. Compare scheduling across sequences with splitting heads or tiles. Count idle CPU use and power as costs of spinning. Keep the machine responsive. |
 | Media | FFmpeg decodes inputs. Rust prepares patches and audio features. | Time decode, resizing, normalization and mel extraction separately. Try SIMD and buffer reuse before device offload. Include transfers and compare features, timestamps and mixed outputs. |
 | Final vectors | Pooling truncates to the requested size before L2 normalization. It still receives a full projected tensor. | If profiling justifies it, try accumulating the requested prefix during the final projection. Check all four output sizes. Binary or INT8 storage is a separate retrieval experiment. |
+
+## Gate activation
+
+### [Powerformer](https://aclanthology.org/2025.acl-long.543/) · ACL 2025
+
+[Section 4](https://aclanthology.org/2025.acl-long.543.pdf#page=4) studies polynomial approximations for functions such as tanh that flatten near the ends of their range. The authors compose polynomials to control the shape near zero while bounding error across the interval.
+
+We adapted the distinction between the central region and the tails for [EG2's tanh on AVX2](q4-gelu.md). We used range reduction and a seventh-degree Taylor polynomial with a scalar fallback. The paper targets encrypted inference, where polynomial depth matters. Our Ryzen measurements include the fallback and show that tiny changes in GELU can affect activation quantization. This is a separate numerical method and benchmark.
+
+[PolyCom, ICLR 2025](https://proceedings.iclr.cc/paper_files/paper/2025/hash/725f5e8036cc08adeba4a7c3bcbc6f2c-Abstract-Conference.html) changes the activation during model training. We ruled it out here because we're running a fixed EG2 checkpoint.
 
 ## Low-bit matrix multiplication
 
@@ -64,6 +78,22 @@ Revisit if we test a codebook format. Standard grouped integer weights don't aut
 ### [DFloat11](https://proceedings.neurips.cc/paper_files/paper/2025/hash/8e8b4449c80879215ff2ee47b6dd01a6-Abstract-Conference.html) · NeurIPS 2025
 
 DFloat11 compresses BF16 weights and reconstructs their original bits on the GPU. We considered this when the goal was full precision. Set it aside because it doesn't address the cost of running existing Q4 and Q8 weights.
+
+## Activation ranges
+
+### [SpinQuant](https://proceedings.iclr.cc/paper_files/paper/2025/file/e5b1c0d4866f72393c522c8a00eed4eb-Paper-Conference.pdf) · ICLR 2025
+
+SpinQuant learns rotations to reduce quantization error. A separate [comparison in Table 12](https://proceedings.iclr.cc/paper_files/paper/2025/file/e5b1c0d4866f72393c522c8a00eed4eb-Paper-Conference.pdf#page=18) tested activation ranges on LLaMA-2 7B with four-bit weights and four-bit activations. Asymmetric scaling improved the reported averages over symmetric scaling. The authors chose min-max ranges without clipping.
+
+Our [range comparison](q4-asymmetric.md) kept EG2's Q4 weights fixed and used eight-bit activation blocks without learned rotations. Asymmetric scaling reduced mean cosine distance by 47.28% to 57.67% at the target dimensions on eight development inputs. Retrieval remains open.
+
+Our [paired AVX2 correction](q4-correction.md) packs two signed 16-bit fields into each existing correction slot. It passed the time and storage checks with symmetric bytes and zero offset. With [full min-max conversion](q4-minmax.md), mean cosine distance fell by 48.76% to 52.09% at the target dimensions. The batch took 1.752 to 2.147 ms longer than the symmetric control. Most of the extra time was outside projections.
+
+The [follow-up](q4-gaps.md) did not reproduce that delay with logging off. The gate intervals missed the predicted 0.69 ms increase in both orders. The audit did find 34,093 changed scales across 245,760 min-max blocks when comparing selective and scalar GELU.
+
+Our [signed interval test](q4-endpoints.md) protects both endpoints and checks the clamped codes at the edges of each interval. It matched every scalar block and all four embeddings using scalar GELU for 6.312% of values. The AVX2 implementation missed the time allowance.
+
+Our [fused conversion](q4-fused.md) reuses a code when the entire interval rounds to it. It combines the selector and the paired correction layout. This is our own extension. The local saving was 1.41 to 1.55 ms. The whole batch result changed direction in a separate check. Next [test the error of keeping symmetric inputs after the gates](q4-research.md#next-experiment).
 
 ## Keeping quality across modalities
 

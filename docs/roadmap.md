@@ -28,7 +28,7 @@ Build the CPU engine from the bottom up on the Ryzen 7 5700U. The first [native 
 
 ## Phase 3. Check and improve the CPU engine
 
-Run the remaining ordinary fixtures, both batch orders and intermediate tensor checks. Compare real media preprocessing independently. Connect native inference to the retrieval evaluator, cover all tasks and run paired timing with eligible baselines. Keep each grade and modality separate.
+Run the remaining ordinary fixtures, both batch orders and intermediate tensor checks. Compare real media preprocessing independently. Extend the [English Q4 comparison](q4-retrieval.md) to the default engine, both grades and all tasks. Run paired timing with eligible baselines. Keep each grade and modality separate.
 
 We [profiled short requests](cpu-small.md) and split short projections by output column. After the [first text comparison](cpu-compare.md) we [raised the cutoff to 256 rows](cpu-projections.md). Q8 now has lower median latency than ONNX Runtime on six of eight short text cases. Q4 still trails on all eight.
 
@@ -36,7 +36,25 @@ The [Q4 profile](q4-profile.md) found that changing projections alone would requ
 
 The [FP32 lookup prototype](q4-lookup.md) lost to panels. [Byte lookup](q4-byte.md) and [direct W4A8 multiplication](q4-w4a8.md) reduced latency for a single 16-token query. Direct multiplication took 35.00 ms against 32.78 ms for ONNX Q4. Batch results varied and retrieval remains open. Keep the prototypes in tests.
 
-[Grouping eight output columns](q4-columns.md) preserved the checked direct W4A8 outputs. On one 16-token query it measured 1.16× and 1.14× the speed of ONNX Q4. The four-query batch still trailed ONNX. Keep this path in tests and [check retrieval](q4-research.md#next-experiment) before tuning the precision change further. The next speed study should separate GELU, multiplication and compaction in the gates. Test [each change](research.md#what-to-test-alongside-multiplication) on its own and in combination.
+[Grouping eight output columns](q4-columns.md) preserved the checked direct W4A8 outputs. On one 16-token query it measured 1.16× and 1.14× the speed of ONNX Q4. The four-query batch still trailed ONNX. The [32-query English pilot](q4-retrieval.md) found no drop in Recall@10 or nDCG@10 with either index. Keep this path in tests while broader checks are open.
+
+The [gate profile](q4-gates.md) led to a [vector GELU trial](q4-gelu.md). It reduced grouped batch time by 15.8% and reached 1.32× the speed of ONNX Q4 on one short query. ONNX still led the batch. One target fell a place against the grouped control and matched ONNX on the existing index.
+
+The [gate trace](q4-gate-trace.md) showed that changes in either integers or scales could cause that rank shift. [Selective GELU](q4-selective.md) restored all 192 grouped pilot embeddings and saved 15.3% of grouped batch time. It reached 1.39× ONNX Q4 speed on the short query. The batch took 155.07 ms against 148.19 ms for ONNX. Keep the kernel in tests while its error allowance remains empirical.
+
+[Preparing attention](q4-attention.md) took longer than the attention call, but reusing rotary tables gave inconsistent results. Keep direct rotations. [AVX2 activation conversion](q4-conversion.md) cut batch time by 18.5% to 19.1% on two runs. The experimental path reached 1.56× to 1.61× ONNX Q4 speed on the short query and 1.15× on the batch. About 10 ms per batch remains to reach 1.25×.
+
+The [English pilot](q4-conversion.md#english-retrieval) confirmed that AVX2 conversion preserved the 192 checked embeddings. [Reusing packed weights across more rows](q4-reuse.md) gave inconsistent results. [Sharing inputs across sixteen columns](q4-wide.md) slowed all eight shapes. Keep the four-row, eight-column kernel.
+
+[Reading attention heads directly](q4-strided.md) cut short batch time by 9.43% to 13.53% against the SIMD control. In the [paired timing check](q4-paired.md) this candidate reached 1.924× ONNX Q4 speed on one 16-token query and 1.265× on four 32-token queries. The batch lower bound barely cleared 1.25×.
+
+The [code retrieval pilot](q4-code.md) found a miss at 256 dimensions against an existing ONNX Q4 index. Rounding the query activations alone reversed the critical pair. Keep the fast candidate in tests. [Leaving one projection group unrounded](q4-rounding.md) missed the error reduction target. [Asymmetric INT8](q4-asymmetric.md) cleared it on the same development inputs.
+
+The [paired AVX2 correction](q4-correction.md) fit the existing storage and time allowance. [Full min-max conversion](q4-minmax.md) roughly halved embedding error but missed the time allowance in both orders. The [follow-up diagnostic](q4-gaps.md) could not reproduce the slowdown with logging off. It found that selective GELU changed all four min-max embeddings relative to scalar GELU.
+
+[Protecting both endpoints](q4-endpoints.md) restored exact agreement on the four inputs. The AVX2 gates still missed the cost target in both orders. [Fusing the gate and down conversion](q4-fused.md) saved 1.41 to 1.55 ms locally but missed the whole batch requirement. The slowdown disappeared in the follow-up. Keep both paths in tests.
+
+Next [check the error from using symmetric conversion after the gates](q4-research.md#next-experiment) and min-max on the other 98 projection inputs.
 
 Compare eligible builds of [llama.cpp and ONNX Runtime](benchmarks.md#references-to-try-first) on the same CPU resources. Keep mixed-length indexing separate from fixed-length latency checks.
 
